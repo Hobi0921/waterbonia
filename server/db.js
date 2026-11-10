@@ -220,6 +220,12 @@ export function openDb(path) {
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'must_change_password')) {
     db.exec('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0');
   }
+  // The station no longer has a separate dispatcher: one admin does that work. Old dispatcher logins are switched off.
+  const old = db.prepare("SELECT id FROM users WHERE role = 'dispatcher' AND active = 1").all();
+  for (const u of old) {
+    db.prepare('UPDATE users SET active = 0 WHERE id = ?').run(u.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+  }
   return db;
 }
 

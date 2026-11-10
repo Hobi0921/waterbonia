@@ -17,15 +17,14 @@ npm start
 ```
 
 Open http://localhost:3000. The first run builds a demo database, which takes a few seconds. The sign-in
-page has one button per role, so you can switch between Customer, Dispatcher, Driver and Manager without
+page has one button per role, so you can switch between Customer, Driver and Admin without
 typing anything.
 
 | Role | Username | Password |
 | --- | --- | --- |
 | Customer | `maricel` | `waterbonia-demo` |
-| Dispatcher | `dispatch` | `waterbonia-demo` |
 | Driver | `rommel` (also `ed`, `nilo`) | `waterbonia-demo` |
-| Manager | `manager` | `waterbonia-demo` |
+| Admin | `manager` | `waterbonia-demo` |
 
 **Before a presentation, re-create the demo data on the same day.** "Today" in the demo is the day it was
 built. Stop the server, then:
@@ -65,7 +64,7 @@ Nothing was removed. Detail that is rarely needed sits one click further in.
 | **Returning customer** | Their usual order, with day and time | **Order this**, one tap. The full form is under "Order something different". |
 | **New customer** | The order form | **Place order**, in a bar that stays above the thumb |
 | **Driver** | The next stop: where, what to look for, what to hand over | **I am at the door**, then **Delivered**, which stays on screen |
-| **Dispatcher** | Orders grouped by the job: failed, address to check, ready | One kind of button per group. Failure reasons show in the list. |
+| **Admin, order desk** | Orders grouped by the job: failed, address to check, ready | One kind of button per group. Failure reasons show in the list. |
 | **Manager** | A to-do list of what needs them | One button per line |
 
 ## How it answers the proposal
@@ -76,7 +75,7 @@ Nothing was removed. Detail that is rarely needed sits one click further in.
 | --- | --- |
 | Wrong type of water sent (round instead of slim with tap) | Round and slim have different drawn shapes and their own colours on every screen, from the order form to the driver's phone. The driver must tick that the gallon types match before a delivery can be saved. Customers can report a wrong type, and it is counted in the reports. |
 | Incorrect addresses and unverified landmarks | An order **cannot be confirmed** until its address is verified. A landmark is required on every address. Changing where an address is cancels its verification. |
-| Drivers finding the way by trial and error | The driver sees the landmark, a Call button, a Directions button and a route map. A failed "could not find it" sends the address back to the dispatcher, so the next driver does not lose time on it too. The driver can pin the gate on the map and add a better landmark at the door. |
+| Drivers finding the way by trial and error | The driver sees the landmark, a Call button, a Directions button and a route map. A failed "could not find it" sends the address back to the admin, so the next driver does not lose time on it too. The driver can pin the gate on the map and add a better landmark at the door. |
 | Wasted time and fuel | Orders are grouped by area of the barangay and delivery time, and stops are put in nearest-next order from the station. |
 | Managers cannot monitor drivers | The Today screen shows every driver out as a row of stops, updating live. Every order keeps a dated history of who did what. |
 | Difficult to keep track of gallons | Every container movement is written to a ledger: station, delivery, customer and back. The "Where the gallons are" table reads from it. |
@@ -86,8 +85,8 @@ Nothing was removed. Detail that is rarely needed sits one click further in.
 
 | Objective | Feature | Where |
 | --- | --- | --- |
-| 1. Order management: gallon type, quantity, delivery details | Order form with gallon type, quantity, new containers, address, day, time and note. Customers order online; dispatchers take phone orders. Prices are saved with the order, and a double tap cannot create two orders. | Customer: Order water. Staff: Orders, Take phone order |
-| 2. Customer address and location management | Saved addresses with landmark, contact and map pin. Verified, Not checked yet and Reported wrong statuses. A verification step where the dispatcher reads the details back to the customer. | Customer: Addresses. Staff: Customers, Check address |
+| 1. Order management: gallon type, quantity, delivery details | Order form with gallon type, quantity, new containers, address, day, time and note. Customers order online; the admin takes phone orders. Prices are saved with the order, and a double tap cannot create two orders. | Customer: Order water. Staff: Orders, Take phone order |
+| 2. Customer address and location management | Saved addresses with landmark, contact and map pin. Verified, Not checked yet and Reported wrong statuses. A verification step where the admin reads the details back to the customer. | Customer: Addresses. Staff: Customers, Check address |
 | 3. Delivery assignment and tracking | Assign orders to a driver, with vehicle capacity checks. Status runs from New to Delivered or Failed. Customers see the status and how many stops are before theirs, without reloading. | Staff: Orders, To send out. Driver: My stops. Customer: My orders. Manager: Today |
 | 4. Reports on orders, deliveries and inventory | Delivery success, on-time rate, by driver, recurring errors by type, address, street and area, gallon movement, count mismatches, sales and unpaid orders. Compared with the previous period, printable, and exportable to CSV. | Manager: Reports |
 
@@ -113,9 +112,9 @@ on-time rate, delivery success rate and live status are the system's measures of
 
 ## The delivery flow
 
-1. A customer orders online, or a dispatcher takes a phone order.
-2. The dispatcher verifies the address if needed, then confirms the order.
-3. Dispatch groups confirmed orders and says which should leave now. The dispatcher assigns them to a driver.
+1. A customer orders online, or the admin takes a phone order.
+2. The admin verifies the address if needed, then confirms the order.
+3. Dispatch groups confirmed orders and says which should leave now. The admin assigns them to a driver.
 4. The driver checks the load against the list and starts the trip. Filled gallons move out for delivery in the ledger.
 5. At each stop the driver records gallons delivered, empties collected and payment, or marks it as failed with a reason.
 6. At the end of the trip the driver counts what came back. Differences go to the manager.
@@ -126,7 +125,7 @@ on-time rate, delivery success rate and live status are the system's measures of
 The app serves one barangay: Nagkaisang Nayon, Novaliches, Quezon City 1125.
 
 - **Maps stay inside it.** Every map opens on the barangay with its boundary outlined and the outside dimmed. It cannot be dragged away or zoomed out past the barangay.
-- **Pins must be inside it.** A customer, dispatcher or manager who pins outside is refused, and the server checks this too. A driver's GPS reading just outside the line is ignored, so it can never stop a delivery that really happened.
+- **Pins must be inside it.** A customer or the admin who pins outside is refused, and the server checks this too. A driver's GPS reading just outside the line is ignored, so it can never stop a delivery that really happened.
 - **Addresses are street-level.** Barangay and city are filled in by the system. The customer gives a house, block or lot number and picks one of the barangay's 209 real streets. Choosing a street highlights it on the map. If that house number is already on OpenStreetMap, the pin drops there by itself. Choosing a known place as the landmark moves the map to it.
 - **A missing street still works.** If a street is not on the list, the customer can type it and pin their gate. An address with neither a listed street nor a pin inside the barangay is refused.
 - **An address with no pin yet** is shown as its whole street, and is routed by the middle of that street until someone pins the gate.
@@ -171,7 +170,9 @@ The prices, items, station address and phone numbers are AQUA GAB's own, from it
 ## Known limits
 
 - **Few house numbers are mapped.** OpenStreetMap has about 40 for this barangay, so most exact locations will come from customers and drivers pinning gates. Some street names also appear in two separate places, and both are highlighted.
-- **Route order is by straight-line distance,** not actual roads or traffic. It is a reasonable first stop order that the dispatcher or driver can change.
+- **One admin runs the station.** The owner confirmed that the admin and the dispatcher are the same person, so there is no dispatcher account: the admin (the `manager` login) takes and confirms orders, sends out drivers, and sets prices. A dispatcher login left in an older database is switched off when the app starts.
+- **The driver's guide map** draws the way to the current stop along the barangay's own streets, starting from the driver's live position, which the phone asks to share when the trip screen opens. Until the phone has a position, the way starts from the stop the driver just finished, and from the station only for the first stop of a trip. It is worked out on the phone, so the position is never sent anywhere. It knows street shapes only: no one-way rules, traffic or closed roads, and a few streets that do not join the main network cannot be routed. The Google Maps button is there for spoken turn-by-turn directions. Live location needs a secure (https) link or localhost; a plain http address on Wi-Fi will not get it.
+- **Route order is by straight-line distance,** not actual roads or traffic. It is a reasonable first stop order that the admin or driver can change.
 - **Live status, not live GPS.** Customers see status and stops ahead, not a moving truck on a map.
 - **No online payment.** Payments are recorded when collected, and GCash is a reference number the driver types in.
 - **Receipts are delivery records,** not BIR-registered official receipts.

@@ -161,7 +161,7 @@ export function createAuth(db) {
 
   function createStaff(actor, body) {
     if (actor.role !== 'manager') throw forbidden();
-    const role = oneOf(body.role, 'Role', ['dispatcher', 'driver', 'manager']);
+    const role = oneOf(body.role, 'Role', ['driver', 'manager']);
     const username = readUsername(body.username);
     const fullName = str(body.full_name, 'Full name', { max: 80 });
     const tel = phone(body.phone);

@@ -45,7 +45,7 @@ function freshDb() {
   const hash = hashPassword(PASSWORD);
   const user = (username, role) => Number(db.prepare('INSERT INTO users (username, password_hash, full_name, phone, role, created_at) VALUES (?,?,?,?,?,?)').run(username, hash, username, '0917 555 0000', role, new Date().toISOString()).lastInsertRowid);
   const manager = user('boss', 'manager');
-  user('desk', 'dispatcher');
+  user('desk', 'manager'); // the admin at the order desk
   const driver = user('drive', 'driver');
   const driver2 = user('drive2', 'driver');
   db.prepare('INSERT INTO driver_profiles (user_id, vehicle, capacity_gallons) VALUES (?,?,?)').run(driver, 'Tricycle', 10);
@@ -488,10 +488,12 @@ test('roles are enforced, and anonymous requests are refused', async () => {
   assert.equal((await c.ana.get('/overview')).status, 403);
   assert.equal((await c.ana.post(`/addresses/${c.address.id}/verify`, { how: 'call' })).status, 403);
   assert.equal((await c.ana.post('/inventory/refill', { item_id: ids.items.ROUND, qty: 1 })).status, 403);
-  assert.equal((await c.desk.get('/reports')).status, 403);
-  assert.equal((await c.desk.post('/team', {})).status, 403);
-  assert.equal((await c.desk.patch('/settings', { batch_min_gallons: 1 })).status, 403);
-  assert.equal((await c.desk.post('/inventory/adjust', { item_id: ids.items.ROUND, bucket: 'full', delta: 5, note: 'x' })).status, 403);
+  const driver = await as('drive');
+  assert.equal((await driver.get('/reports')).status, 403);
+  assert.equal((await driver.get('/customers')).status, 403);
+  assert.equal((await driver.post('/team', {})).status, 403);
+  assert.equal((await driver.patch('/settings', { batch_min_gallons: 1 })).status, 403);
+  assert.equal((await driver.post('/inventory/adjust', { item_id: ids.items.ROUND, bucket: 'full', delta: 5, note: 'x' })).status, 403);
 });
 
 test('sign-up only makes customers, and sessions end when an account is deactivated', async () => {
@@ -528,7 +530,7 @@ test('a flood of made-up usernames from one connection is cut off, and so is gue
 
 test('a password set by the manager must be replaced before it opens anything', async () => {
   const boss = await as('boss');
-  const made = await boss.post('/team', { role: 'dispatcher', username: 'newdesk', full_name: 'New Desk', phone: '0917 555 4444', password: 'starting-pass-1' });
+  const made = await boss.post('/team', { role: 'manager', username: 'newdesk', full_name: 'New Desk', phone: '0917 555 4444', password: 'starting-pass-1' });
   assert.equal(made.status, 201);
   const desk = client();
   assert.equal((await desk.post('/auth/login', { username: 'newdesk', password: 'starting-pass-1' })).status, 200);
@@ -542,7 +544,7 @@ test('a password set by the manager must be replaced before it opens anything', 
 
 test('the manager, and only the manager, can reset or switch off a customer login', async () => {
   const boss = await as('boss');
-  const desk = await as('desk');
+  const desk = await as('drive');
   const ana = await as('ana');
   assert.equal((await desk.patch(`/customers/${ids.customer}/login`, { password: 'reset-pass-123' })).status, 403);
   assert.equal((await ana.patch(`/customers/${ids.customer2}/login`, { active: false })).status, 403);
@@ -582,6 +584,25 @@ test('demo sign-in details are kept from other devices, answers are not cached, 
   const b = await start({ demoAccounts: demo, shareDemo: true });
   assert.equal((await (await fetch(`${b.url}/demo-accounts`, { headers: remote })).json()).length, 1);
   await stop(b.s);
+});
+
+test('there is no dispatcher: none can be made, and an old dispatcher login is switched off', async () => {
+  const boss = await as('boss');
+  assert.equal((await boss.post('/team', { role: 'dispatcher', username: 'olddesk', full_name: 'Old Desk', phone: '0917 555 5555', password: 'starting-pass-1' })).status, 400);
+
+  // a database from before the change, opened again
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'wb-'));
+  const file = join(dir, 'old.db');
+  const first = openDb(file);
+  first.prepare("INSERT INTO users (username, password_hash, full_name, phone, role, created_at) VALUES ('olddesk', ?, 'Old Desk', '', 'dispatcher', ?)").run(hashPassword(PASSWORD), new Date().toISOString());
+  first.close();
+  const again = openDb(file);
+  assert.equal(again.prepare("SELECT active FROM users WHERE username = 'olddesk'").get().active, 0);
+  again.close();
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test('pages send the Referer that OpenStreetMap requires for map tiles, and allow its images', async () => {

@@ -1,4 +1,4 @@
-// Dispatcher screens, also used by the manager: orders, phone orders, sending out, customers, problems, schedule.
+// The admin's order desk: orders, phone orders, sending out, customers, problems, schedule.
 import { html, api, post, patch, del, actions, forms, inputs, changes, peso, today, addDays, dayLabel, dateTime, shortDate, plural, minutesLabel, WINDOW_SHORT, toast, openDialog, closeDialog } from '../core.js';
 import {
   icon, lines, statusPill, addressPill, addressHow, addressBlock, titleRow, emptyBox, whenLabel, addressLine, avatar, openVerifyDialog, openAddressDialog,

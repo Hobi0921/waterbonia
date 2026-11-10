@@ -40,7 +40,7 @@ export function createApp(db, { demoAccounts = null, shareDemo = false, secureCo
     const customers = new Set([customerId, ...customerIds].filter(Boolean));
     for (const c of clients) {
       const { user, customer } = c;
-      const wanted = ((user.role === 'manager' || user.role === 'dispatcher') && staff)
+      const wanted = (user.role === 'manager' && staff)
         || (user.role === 'driver' && user.id === driverId)
         || (user.role === 'customer' && customer && customers.has(customer.id));
       if (wanted) c.res.write('event: changed\ndata: {}\n\n');
@@ -103,7 +103,8 @@ export function createApp(db, { demoAccounts = null, shareDemo = false, secureCo
     if (!roles.includes(req.user.role)) return next(forbidden());
     next();
   };
-  const staff = only('dispatcher', 'manager');
+  // The station is run by one admin, who takes the orders, sends out the drivers and sets the prices.
+  const staff = only('manager');
   const manager = only('manager');
 
   const me = (req) => {
@@ -156,34 +157,34 @@ export function createApp(db, { demoAccounts = null, shareDemo = false, secureCo
 
   /* ---------- orders ---------- */
   api.get('/orders', signedIn, (req, res) => res.json(svc.listOrders(req.user, req.query)));
-  api.post('/orders', only('customer', 'dispatcher', 'manager'), (req, res) => res.status(201).json(svc.createOrder(req.user, req.body)));
+  api.post('/orders', only('customer', 'manager'), (req, res) => res.status(201).json(svc.createOrder(req.user, req.body)));
   api.get('/orders/:id', signedIn, (req, res) => res.json(svc.orderDetail(req.user, req.params.id)));
   api.post('/orders/:id/confirm', staff, (req, res) => res.json(svc.confirmOrder(req.user, req.params.id)));
   api.post('/orders/:id/cancel', signedIn, (req, res) => res.json(svc.cancelOrder(req.user, req.params.id, req.body)));
   api.post('/orders/:id/requeue', staff, (req, res) => res.json(svc.requeueOrder(req.user, req.params.id, req.body)));
   api.post('/orders/:id/payment', staff, (req, res) => res.json(svc.recordPayment(req.user, req.params.id, req.body)));
-  api.post('/orders/:id/deliver', only('driver', 'dispatcher', 'manager'), (req, res) => res.json(svc.deliverOrder(req.user, req.params.id, req.body)));
-  api.post('/orders/:id/fail', only('driver', 'dispatcher', 'manager'), (req, res) => res.json(svc.failOrder(req.user, req.params.id, req.body)));
+  api.post('/orders/:id/deliver', only('driver', 'manager'), (req, res) => res.json(svc.deliverOrder(req.user, req.params.id, req.body)));
+  api.post('/orders/:id/fail', only('driver', 'manager'), (req, res) => res.json(svc.failOrder(req.user, req.params.id, req.body)));
   api.post('/orders/:id/issues', signedIn, (req, res) => res.status(201).json(svc.reportIssue(req.user, req.params.id, req.body)));
 
   /* ---------- dispatch and runs ---------- */
   api.get('/dispatch', staff, (req, res) => res.json(svc.dispatchBoard(req.user)));
   api.get('/my-runs', only('driver'), (req, res) => res.json(svc.myRuns(req.user)));
   api.post('/runs', staff, (req, res) => res.status(201).json(svc.createRun(req.user, req.body)));
-  api.get('/runs/:id', only('driver', 'dispatcher', 'manager'), (req, res) => {
+  api.get('/runs/:id', only('driver', 'manager'), (req, res) => {
     const run = svc.loadRun(req.params.id);
     svc.assertCanRun(req.user, run);
     res.json(svc.runDetail(run.id));
   });
   api.post('/runs/:id/orders', staff, (req, res) => res.json(svc.addToRun(req.user, req.params.id, req.body)));
   api.delete('/runs/:id/orders/:orderId', staff, (req, res) => res.json(svc.removeFromRun(req.user, req.params.id, req.params.orderId)));
-  api.post('/runs/:id/sequence', only('driver', 'dispatcher', 'manager'), (req, res) => res.json(svc.setSequence(req.user, req.params.id, req.body)));
-  api.post('/runs/:id/depart', only('driver', 'dispatcher', 'manager'), (req, res) => res.json(svc.departRun(req.user, req.params.id, req.body)));
-  api.post('/runs/:id/close', only('driver', 'dispatcher', 'manager'), (req, res) => res.json(svc.closeRun(req.user, req.params.id, req.body)));
+  api.post('/runs/:id/sequence', only('driver', 'manager'), (req, res) => res.json(svc.setSequence(req.user, req.params.id, req.body)));
+  api.post('/runs/:id/depart', only('driver', 'manager'), (req, res) => res.json(svc.departRun(req.user, req.params.id, req.body)));
+  api.post('/runs/:id/close', only('driver', 'manager'), (req, res) => res.json(svc.closeRun(req.user, req.params.id, req.body)));
   api.post('/runs/:id/cancel', staff, (req, res) => res.json(svc.cancelRun(req.user, req.params.id)));
 
   /* ---------- schedule ---------- */
-  api.get('/schedule', only('driver', 'dispatcher', 'manager'), (req, res) => res.json(svc.schedule(req.user, req.query)));
+  api.get('/schedule', only('driver', 'manager'), (req, res) => res.json(svc.schedule(req.user, req.query)));
   api.post('/schedule', staff, (req, res) => res.json(svc.setShift(req.user, req.body)));
 
   /* ---------- inventory ---------- */

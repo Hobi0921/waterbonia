@@ -13,7 +13,7 @@ let current = null;   // { page, params, data }
 let renderToken = 0;
 let pendingLive = false;
 
-const ROLE_WORDS = { customer: 'Customer', dispatcher: 'Dispatcher', driver: 'Driver', manager: 'Station manager' };
+const ROLE_WORDS = { customer: 'Customer', driver: 'Driver', manager: 'Admin' };
 
 /* ---------- destinations by role ---------- */
 const receiptRoute = { path: 'receipt/:id', page: customer.receiptPage };
@@ -35,16 +35,6 @@ const NAV = {
       { path: 'addresses', label: 'Addresses', icon: icon.pin, page: customer.addressesPage },
     ],
     routes: [{ path: 'orders/:id', page: customer.trackPage, nav: 'orders' }, { ...receiptRoute, nav: 'orders' }],
-  },
-  dispatcher: {
-    nav: [
-      { path: '', label: 'Orders', icon: icon.list, page: staff.queuePage, count: (c) => c.confirm },
-      { path: 'customers', label: 'Customers', icon: icon.pin, page: staff.customersPage },
-      { path: 'issues', label: 'Problems', icon: icon.alert, page: staff.issuesPage, count: (c) => c.problems },
-      { path: 'inventory', label: 'Gallons', icon: icon.box, page: manager.inventoryPage },
-      { path: 'schedule', label: 'Driver schedule', icon: icon.calendar, page: staff.schedulePage },
-    ],
-    routes: [{ path: 'queue', page: staff.queuePage, nav: '' }, ...staffRoutes('')],
   },
   manager: {
     nav: [
@@ -94,7 +84,7 @@ const query = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 const ctx = {
   get me() { return me; },
   get isManager() { return me.user.role === 'manager'; },
-  get isStaff() { return ['manager', 'dispatcher'].includes(me.user.role); },
+  get isStaff() { return me.user.role === 'manager'; },
   query,
   go: (path) => { location.hash = `#/${path}`; },
   refresh: () => renderPage({ keepScroll: true }),

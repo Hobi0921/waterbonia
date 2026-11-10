@@ -307,6 +307,12 @@ a.stop-seg:hover { border-color: var(--control); }
 /* a title keeps a readable width; its buttons drop below it on a narrow screen instead of squeezing it */
 .title-row > .grow { min-width: min(100%, 11rem); }
 .map-pin.done { background: #7f8b90; }
+.map-pin.now { width: 32px; height: 32px; margin: -3px; font-size: 14px; background: #123f4c; }
+.map-me { width: 20px; height: 20px; border-radius: 50%; background: #2563eb; border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45); }
+.guide { display: grid; gap: 8px; }
+.guide-map { height: 260px; }
+.guide-info { font-size: 15px; line-height: 21px; }
+.guide .cluster:not(:has(button:not([hidden]))) { display: none; }
 .map-pin.bad { background: var(--negative); }
 .leaflet-container { font-family: var(--font); }
 

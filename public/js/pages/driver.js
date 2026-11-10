@@ -1,7 +1,7 @@
 // Driver screens, built for a phone held in one hand: load up, next stop, the door, the count at the end.
 // At each moment the screen holds what that moment needs, and the main button stays within thumb reach.
 import { html, api, post, actions, forms, changes, inputs, peso, plural, dateTime, WINDOW_SHORT, toast, openDialog, closeDialog, locate } from '../core.js';
-import { icon, gallon, LONG_NAME, addressPill, titleRow, emptyBox, routeMap, insideArea, areaName, telUrl, directionsUrl, lines, addressLine, disclosure } from '../ui.js';
+import { icon, gallon, LONG_NAME, addressPill, titleRow, emptyBox, routeMap, guideMap, insideArea, areaName, telUrl, directionsUrl, lines, addressLine, disclosure } from '../ui.js';
 
 const doorLines = (items, big = 44) => html`<div class="door-lines">${items.map((l) => html`<div class="door-line ${l.code === 'ROUND' ? 'round' : l.code === 'SLIM' ? 'slim' : ''}">${gallon(l.code, big)}<b>${l.qty}</b><span>${LONG_NAME[l.code] ?? l.short_name}</span></div>`)}</div>`;
 
@@ -18,10 +18,16 @@ export const myRunPage = {
     if (out) return out.remaining ? onTheRoad(out) : countBack(out);
     if (planned.length) return loading(planned[0], planned.length - 1);
     return html`${titleRow('My stops', closed.length ? `${plural(closed.length, 'trip')} finished today.` : 'No stops yet.')}
-      ${closed.length ? html`<div class="stack-s">${closed.map(finishedRun)}</div>` : emptyBox('The dispatcher will send your stops here. This screen updates by itself.')}`;
+      ${closed.length ? html`<div class="stack-s">${closed.map(finishedRun)}</div>` : emptyBox('The station will send your stops here. This screen updates by itself.')}`;
   },
   after(root, runs, ctx) {
-    const run = runs.find((r) => r.status === 'out') ?? runs.find((r) => r.status === 'planned');
+    const out = runs.find((r) => r.status === 'out');
+    const current = out?.orders.find((o) => o.status === 'out_for_delivery');
+    if (current) {
+      guide = guideMap(root.querySelector('#guide-map'), out.orders, current, { onUpdate: (g) => showGuide(root, current, g) });
+      return;
+    }
+    const run = out ?? runs.find((r) => r.status === 'planned');
     if (run) routeMap(root.querySelector('#run-map'), ctx.me.station, run.orders);
   },
 };
@@ -51,35 +57,81 @@ forms.startRun = async (v, form, ctx) => {
   ctx.refresh();
 };
 
+/* The queue: the stop being delivered now, the one after it, then the rest. */
+let guide = null;
+const farText = (m) => (m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`);
+const minutesText = (m) => `about ${Math.max(1, Math.round(m / 250))} min`; // a loaded tricycle on barangay streets, around 15 km/h
+const viaText = (streets) => {
+  if (!streets.length) return '';
+  const shown = streets.slice(0, 3);
+  return ` Take ${shown.join(', then ')}${streets.length > 3 ? ', and on from there' : ''}.`;
+};
+function showGuide(root, stop, g) {
+  const info = root.querySelector('#guide-info');
+  const ask = root.querySelector('#guide-ask');
+  if (!info) return;
+  let text;
+  if (!g.hasPin) text = 'This address is not on the map yet. Use the landmark, or call the customer.';
+  else if (!g.way) text = 'No street route found to this pin. Use the landmark, or open Google Maps.';
+  else if (g.located && g.way.metres < 40) text = `You are here. Look for: ${stop.address.landmark}.`;
+  else if (g.located) text = `${farText(g.way.metres)} to go, ${minutesText(g.way.metres)}.${viaText(g.way.streets)}`;
+  else if (g.origin === 'stop') text = `From your last stop: ${farText(g.way.metres)}, ${minutesText(g.way.metres)}.${viaText(g.way.streets)}`;
+  else text = `From the station: ${farText(g.way.metres)}, ${minutesText(g.way.metres)}.${viaText(g.way.streets)}`;
+  if (g.hasPin && !g.exact) text += ' The pin marks the street, not the exact gate.';
+  const fallback = g.origin === 'stop' ? 'your last stop' : 'the station';
+  if (g.outside) text += ` Your phone places you away from the barangay, so the way is shown from ${fallback}.`;
+  if (g.problem === 'insecure') text += ' Live location only works on the secure (https) link.';
+  if (g.problem === 'denied') text += ' Location is blocked for this site. Allow it in the browser settings, then tap Use my location.';
+  if (g.problem === 'unavailable') text += ' Still looking for your location.';
+  info.textContent = text;
+  if (ask) ask.hidden = g.problem !== 'denied' && g.problem !== 'unavailable';
+  const centre = root.querySelector('#guide-centre');
+  if (centre) centre.hidden = !g.located;
+}
+actions.followMe = (el, ctx) => ctx.rerender(); // asks the phone again
+actions.recentreGuide = () => guide?.recentre();
+
+const queueStop = (o) => html`<div class="stop-line"><span class="stop-num">${o.stop_seq}</span>
+  <div><b style="font-weight:500">${addressLine(o.address)}</b><span class="sub-line">${o.address.landmark}</span><div style="margin-top:4px">${lines(o, { size: 18 })}</div></div>
+  ${reordering ? html`<button class="btn" data-act="goNext" data-run="${o.run_id}" data-order="${o.id}" aria-label="Go to ${addressLine(o.address)} first">Go here first</button>` : html`<span></span>`}</div>`;
+
 const onTheRoad = (run) => {
   const open = run.orders.filter((o) => o.status === 'out_for_delivery');
-  const next = open[0];
-  const later = open.slice(1);
+  const [now, next, ...later] = open;
   const finished = run.orders.filter((o) => o.status !== 'out_for_delivery');
   const position = finished.length + 1;
   return html`
-    ${titleRow(`Stop ${position} of ${run.orders.length}`, `${plural(open.length, 'stop')} left · ${WINDOW_SHORT[next.time_window]}`)}
+    ${titleRow(`Stop ${position} of ${run.orders.length}`, `${open.length === 1 ? 'Last stop' : `${plural(open.length - 1, 'more stop')} after this`} · ${WINDOW_SHORT[now.time_window]}`)}
     <div class="stack">
       <section class="next-stop">
-        <div class="between" style="align-items:flex-start"><h2>${next.address.house_street}</h2>${next.address.status === 'verified' ? '' : addressPill(next.address)}</div>
-        <p style="font-size:16px;line-height:22px"><span class="muted">Look for: </span>${next.address.landmark}</p>
-        ${doorLines(next.items)}
-        ${next.notes ? html`<p class="note">Customer's note: ${next.notes}</p>` : ''}
-        <div class="action-row">
-          <a class="btn" href="${telUrl(next.address.contact_phone)}">${icon.phone} Call ${next.address.contact_name.split(' ')[0]}</a>
-          <a class="btn" href="${directionsUrl(next.address)}" target="_blank" rel="noopener">${icon.nav} Directions</a>
+        <div class="between" style="align-items:flex-start"><h2>${now.address.house_street}</h2>${now.address.status === 'verified' ? '' : addressPill(now.address)}</div>
+        <p style="font-size:16px;line-height:22px"><span class="muted">Look for: </span>${now.address.landmark}</p>
+        <div class="guide">
+          <div id="guide-map" class="map guide-map"></div>
+          <p id="guide-info" class="guide-info" aria-live="polite">Working out the way.</p>
+          <div class="cluster">
+            <button class="btn small" id="guide-ask" data-act="followMe" hidden>${icon.nav} Use my location</button>
+            <button class="btn small" id="guide-centre" data-act="recentreGuide" hidden>Show me and the stop</button>
+          </div>
         </div>
-        <a class="btn primary big full" href="#/stop/${next.id}">I am at the door</a>
+        ${doorLines(now.items)}
+        ${now.notes ? html`<p class="note">Customer's note: ${now.notes}</p>` : ''}
+        <div class="action-row">
+          <a class="btn" href="${telUrl(now.address.contact_phone)}">${icon.phone} Call ${now.address.contact_name.split(' ')[0]}</a>
+          <a class="btn" href="${directionsUrl(now.address)}" target="_blank" rel="noopener">${icon.nav} Google Maps</a>
+        </div>
+        <a class="btn primary big full" href="#/stop/${now.id}">I am at the door</a>
       </section>
-      ${later.length ? html`<section class="panel">
-        <header><h2>After this</h2>${later.length > 0 ? html`<button class="text-btn small" data-act="toggleReorder">${reordering ? 'Done' : 'Change the order'}</button>` : ''}</header>
-        ${later.map((o) => html`<div class="stop-line"><span class="stop-num">${o.stop_seq}</span>
-          <div><b style="font-weight:500">${addressLine(o.address)}</b><span class="sub-line">${o.address.landmark}</span><div style="margin-top:4px">${lines(o, { size: 18 })}</div></div>
-          ${reordering ? html`<button class="btn" data-act="goNext" data-run="${run.id}" data-order="${o.id}" aria-label="Go to ${addressLine(o.address)} next">Go here next</button>` : html`<span></span>`}</div>`)}
+      ${next ? html`<section class="panel">
+        <header><h2>Next stop</h2><button class="text-btn small" data-act="toggleReorder">${reordering ? 'Done' : 'Change the order'}</button></header>
+        ${queueStop(next)}
       </section>` : ''}
-      <section class="panel"><header><h2>Route</h2></header><div id="run-map" class="map"></div></section>
+      ${later.length ? html`<section class="panel">
+        <header><h2>Then</h2><span class="muted small">${plural(later.length, 'stop')}</span></header>
+        ${later.map(queueStop)}
+      </section>` : ''}
       ${finished.length ? html`<section class="panel"><header><h2>Done</h2></header>
-        ${finished.map((o) => html`<div class="stop-line"><span class="stop-num ${o.status === 'delivered' ? 'done' : 'bad'}">${o.stop_seq}</span><div><span>${addressLine(o.address)}</span><span class="sub-line">${o.status === 'delivered' ? `Delivered ${dateTime(o.delivered_at)}` : 'Not delivered. The dispatcher will follow up.'}</span></div><span></span></div>`)}
+        ${finished.map((o) => html`<div class="stop-line"><span class="stop-num ${o.status === 'delivered' ? 'done' : 'bad'}">${o.stop_seq}</span><div><span>${addressLine(o.address)}</span><span class="sub-line">${o.status === 'delivered' ? `Delivered ${dateTime(o.delivered_at)}` : 'Not delivered. The station will follow up.'}</span></div><span></span></div>`)}
       </section>` : ''}
     </div>`;
 };
@@ -238,6 +290,6 @@ actions.cannotDeliver = (el) => openDialog(html`<form class="dlg" data-form="fai
 forms.failStop = async (v, form, ctx) => {
   await post(`/orders/${v.id}/fail`, { reason: v.reason, notes: v.notes });
   closeDialog();
-  toast('Saved. The dispatcher has been told.');
+  toast('Saved. The station has been told.');
   ctx.go(ctx.me.user.role === 'driver' ? '' : `run/${stopOrder.run_id}`);
 };

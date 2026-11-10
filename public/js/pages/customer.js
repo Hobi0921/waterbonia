@@ -1,4 +1,4 @@
-// Customer screens: ordering, tracking, addresses, receipts. The order form is shared with the dispatcher's phone orders.
+// Customer screens: ordering, tracking, addresses, receipts. The order form is shared with the station's phone orders.
 import { html, api, post, actions, forms, changes, inputs, peso, today, addDays, dayLabel, nowMinutes, longDate, dateTime, plural, WINDOW_WORDS, WINDOW_SHORT, toast, openDialog, closeDialog } from '../core.js';
 import {
   icon, gallon, lines, lineChip, LONG_NAME, addressBlock, addressPill, addressHow, titleRow, emptyBox, customerStatusPill, customerStatusWord,

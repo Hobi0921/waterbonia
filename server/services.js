@@ -13,7 +13,7 @@ const ACTIVE_ORDER = ['pending', 'confirmed', 'assigned', 'out_for_delivery'];
 const MAX_QTY = 50;
 // which cap each gallon type takes when it is filled at the station
 const FILL_CAP = { ROUND: 'CAP_ROUND', SLIM: 'CAP_BIG' };
-const isStaff = (u) => u.role === 'dispatcher' || u.role === 'manager';
+const isStaff = (u) => u.role === 'manager';
 
 const ORDER_SELECT = `
   SELECT o.*, c.name AS customer_name, c.phone AS customer_phone,
@@ -419,7 +419,7 @@ export function createServices(db, notify = () => {}) {
         const dup = q('SELECT id FROM orders WHERE placed_by = ? AND idem_key = ?').get(actor.id, key);
         if (dup) return dup.id;
       }
-      const source = actor.role === 'customer' ? 'customer' : 'dispatcher';
+      const source = actor.role === 'customer' ? 'customer' : 'dispatcher'; // 'dispatcher' is the stored word for an order taken at the station
       const { lastInsertRowid } = q(`INSERT INTO orders (customer_id, address_id, delivery_date, time_window, status, notes, source, placed_by, idem_key, total_cents, created_at)
         VALUES (?,?,?,?,'pending',?,?,?,?,?,?)`).run(customerId, addressId, date, win, notes, source, actor.id, key, total, iso());
       const orderId = Number(lastInsertRowid);
@@ -427,7 +427,7 @@ export function createServices(db, notify = () => {}) {
         q('INSERT INTO order_items (order_id, item_id, qty, new_containers, unit_price_cents, container_price_cents) VALUES (?,?,?,?,?,?)')
           .run(orderId, l.item.id, l.qty, l.newContainers, l.item.price_cents, l.item.container_price_cents ?? 0);
       }
-      addEvent(orderId, 'pending', source === 'dispatcher' ? 'Taken by the dispatcher' : 'Placed online', actor.id);
+      addEvent(orderId, 'pending', source === 'dispatcher' ? 'Taken by phone at the station' : 'Placed online', actor.id);
       return orderId;
     });
     notify({ staff: true, customerId });
@@ -842,7 +842,7 @@ export function createServices(db, notify = () => {}) {
       q("UPDATE orders SET status = 'failed' WHERE id = ?").run(order.id);
       addEvent(order.id, 'failed', [ISSUE_WORDS[reason], notes].filter(Boolean).join(': '), actor.id);
       addIssue({ type: reason, orderId: order.id, runId: run.id, addressId: order.address_id, driverId: run.driver_id, notes, reportedBy: actor.id });
-      // a bad address goes back to the dispatcher to fix, so the next driver does not lose time on it too
+      // a bad address goes back to the station to fix, so the next driver does not lose time on it too
       if (reason === 'wrong_address' || reason === 'cannot_find') {
         q("UPDATE addresses SET status = 'needs_review', updated_at = ? WHERE id = ?").run(iso(), order.address_id);
       }

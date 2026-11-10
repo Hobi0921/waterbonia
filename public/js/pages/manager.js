@@ -327,7 +327,7 @@ const salesTab = (r, base) => {
 };
 
 /* ---------- Team ---------- */
-const ROLE_NAME = { dispatcher: 'Dispatcher', driver: 'Driver', manager: 'Manager' };
+const ROLE_NAME = { dispatcher: 'Dispatcher (no longer used)', driver: 'Driver', manager: 'Admin' };
 export const teamPage = {
   title: () => 'Team',
   load: () => api('/team'),
@@ -354,7 +354,7 @@ actions.addStaff = () => openDialog(html`<form class="dlg" data-form="addStaff">
   <div class="dlg-head"><h2>Add a team member</h2><button class="icon-btn" type="button" data-act="closeDialog" aria-label="Close">${icon.x}</button></div>
   <div class="form-grid">
     <div class="field"><label for="s-n">Full name</label><input class="input" id="s-n" name="full_name" required maxlength="80"></div>
-    <div class="field"><label for="s-r">Role</label><select class="input" id="s-r" name="role"><option value="driver">Driver</option><option value="dispatcher">Dispatcher</option><option value="manager">Manager</option></select></div>
+    <div class="field"><label for="s-r">Role</label><select class="input" id="s-r" name="role"><option value="driver">Driver</option><option value="manager">Admin</option></select></div>
     <div class="field"><label for="s-u">Username</label><input class="input" id="s-u" name="username" required minlength="3" maxlength="40" autocapitalize="none"></div>
     <div class="field"><label for="s-ph">Phone</label><input class="input" id="s-ph" name="phone" type="tel" required maxlength="20"></div>
     <div class="field span"><label for="s-p">Starting password</label><input class="input" id="s-p" name="password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="s-p-h"><span class="hint" id="s-p-h">At least 8 characters. Ask them to change it after signing in.</span></div>

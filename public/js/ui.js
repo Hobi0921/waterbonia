@@ -122,6 +122,7 @@ document.addEventListener('toggle', (e) => { if (e.target.dataset?.keep) openDet
 /* ---------- maps ---------- */
 let activeMaps = [];
 export function clearMaps() {
+  stopWatching();
   activeMaps.forEach((m) => m.remove());
   activeMaps = [];
 }
@@ -209,6 +210,163 @@ export function routeMap(el, station, stops) {
     // room for the station pin, which stands taller than a stop and carries its name underneath
     map.fitBounds(pts, { paddingTopLeft: [28, 52], paddingBottomRight: [28, 44], maxZoom: 17 });
   }
+}
+
+/* ---------- finding the way ---------- */
+// The barangay's streets as a network, worked out on the phone itself: the driver's position never leaves the device.
+const metresBetween = (a, b) => {
+  const k = Math.PI / 180;
+  return Math.hypot((b[1] - a[1]) * k * Math.cos(((a[0] + b[0]) * k) / 2), (b[0] - a[0]) * k) * 6371000;
+};
+let net = null;
+function streetNet() {
+  if (net) return net;
+  const ids = new Map();
+  const pts = [];
+  const adj = [];
+  const idOf = (p) => {
+    const key = `${p[0]},${p[1]}`;
+    let i = ids.get(key);
+    if (i === undefined) { i = pts.length; ids.set(key, i); pts.push(p); adj.push([]); }
+    return i;
+  };
+  for (const st of geo.streets) {
+    for (const line of st.lines) {
+      for (let i = 1; i < line.length; i += 1) {
+        const a = idOf(line[i - 1]);
+        const b = idOf(line[i]);
+        if (a === b) continue;
+        const d = metresBetween(line[i - 1], line[i]);
+        adj[a].push({ to: b, d, name: st.name });
+        adj[b].push({ to: a, d, name: st.name });
+      }
+    }
+  }
+  // streets that do not join up form separate parts; a way only exists inside one part
+  const part = new Int32Array(pts.length).fill(-1);
+  let parts = 0;
+  for (let s = 0; s < pts.length; s += 1) {
+    if (part[s] >= 0) continue;
+    const stack = [s];
+    part[s] = parts;
+    while (stack.length) for (const e of adj[stack.pop()]) if (part[e.to] < 0) { part[e.to] = parts; stack.push(e.to); }
+    parts += 1;
+  }
+  net = { pts, adj, part };
+  return net;
+}
+function nearestNode(p, inPart = null) {
+  const { pts, part } = streetNet();
+  let best = -1;
+  let bestD = Infinity;
+  for (let i = 0; i < pts.length; i += 1) {
+    if (inPart != null && part[i] !== inPart) continue;
+    const d = metresBetween(p, pts[i]);
+    if (d < bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+// The shortest way along the streets between two spots: the line to draw, its length, and the streets it uses.
+export function wayBetween(from, to) {
+  const { pts, adj, part } = streetNet();
+  const end = nearestNode(to);
+  if (end < 0) return null;
+  const start = nearestNode(from, part[end]);
+  const dist = new Float64Array(pts.length).fill(Infinity);
+  const prev = new Int32Array(pts.length).fill(-1);
+  const via = new Array(pts.length).fill(null);
+  const done = new Uint8Array(pts.length);
+  dist[start] = 0;
+  for (;;) {
+    let u = -1;
+    for (let i = 0; i < pts.length; i += 1) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0 || u === end) break;
+    done[u] = 1;
+    for (const e of adj[u]) if (dist[u] + e.d < dist[e.to]) { dist[e.to] = dist[u] + e.d; prev[e.to] = u; via[e.to] = e.name; }
+  }
+  if (dist[end] === Infinity) return null;
+  const nodes = [];
+  const streets = [];
+  for (let n = end; n >= 0; n = prev[n]) {
+    nodes.unshift(pts[n]);
+    if (via[n] && streets[0] !== via[n]) streets.unshift(via[n]);
+  }
+  return { points: [from, ...nodes, to], metres: Math.round(metresBetween(from, pts[start]) + dist[end] + metresBetween(pts[end], to)), streets };
+}
+
+// The driver's own position, followed while a guide map is on screen and dropped when it leaves.
+let lastFix = null;
+let watchId = null;
+function stopWatching() {
+  if (watchId != null) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+}
+
+// A position counts when it is on or beside the barangay's streets; a reading from somewhere else is not the driver on a trip.
+const onTheStreets = (fix) => {
+  const { pts } = streetNet();
+  const n = nearestNode([fix.lat, fix.lng]);
+  return n >= 0 && metresBetween([fix.lat, fix.lng], pts[n]) < 300;
+};
+
+// The current stop with the way to it. The way starts where the driver is: their live position, or, until the phone
+// has one, the stop they just finished. Only the first stop of a trip starts from the station.
+// onUpdate is told how far it is and by which streets, every time the position moves.
+export function guideMap(el, stops, target, { follow = true, onUpdate = () => {} } = {}) {
+  if (!window.L || !el) return null;
+  const L = window.L;
+  const map = baseMap(el);
+  for (const s of stops) {
+    const spot = spotOf(s.address);
+    if (!spot) continue;
+    const cls = s.id === target.id ? 'now' : s.status === 'delivered' ? 'done' : s.status === 'failed' ? 'bad' : spot.exact ? '' : 'approx';
+    L.marker([spot.lat, spot.lng], { icon: pinIcon(s.stop_seq ?? '', cls), title: `${s.stop_seq}. ${s.address.house_street}`, zIndexOffset: s.id === target.id ? 300 : 0 }).addTo(map);
+  }
+  const dest = spotOf(target.address);
+  // the driver is standing at the last stop they completed, so that is the next best starting point
+  const lastDone = stops.filter((s) => s.status !== 'out_for_delivery' && s.id !== target.id && spotOf(s.address)).sort((a, b) => (b.stop_seq ?? 0) - (a.stop_seq ?? 0))[0];
+  const lastSpot = lastDone ? spotOf(lastDone.address) : null;
+  let line = null;
+  let dot = null;
+  let ring = null;
+  let fitted = false;
+  let from = null;
+  const fit = () => {
+    if (!dest || !from) return;
+    map.fitBounds(L.latLngBounds([from, [dest.lat, dest.lng]]), { paddingTopLeft: [32, 52], paddingBottomRight: [32, 40], maxZoom: 18, animate: false }); // a line redrawn in the middle of a zoom animation is left at the old scale
+  };
+  const draw = (problem = null) => {
+    const fix = lastFix;
+    const here = fix && onTheStreets(fix) ? [fix.lat, fix.lng] : null;
+    from = here ?? (lastSpot ? [lastSpot.lat, lastSpot.lng] : station ? [station.lat, station.lng] : null);
+    const origin = here ? 'me' : lastSpot ? 'stop' : 'station';
+    const way = dest && from ? wayBetween(from, [dest.lat, dest.lng]) : null;
+    line?.remove();
+    line = way ? L.polyline(way.points, { color: '#1b6c80', weight: 6, opacity: 0.9, lineJoin: 'round', interactive: false }).addTo(map) : null;
+    if (here) {
+      if (dot) { dot.setLatLng(here); ring.setLatLng(here).setRadius(fix.accuracy); }
+      else {
+        ring = L.circle(here, { radius: fix.accuracy, stroke: false, fillColor: '#2563eb', fillOpacity: 0.14, interactive: false }).addTo(map);
+        dot = L.marker(here, { icon: L.divIcon({ className: '', html: '<div class="map-me"></div>', iconSize: [20, 20], iconAnchor: [10, 10] }), title: 'You are here', zIndexOffset: 500 }).addTo(map);
+        fitted = false; // the first sight of the driver reframes the map around them
+      }
+    }
+    if (!fitted) { fit(); fitted = true; }
+    onUpdate({ way, origin, lastStop: lastDone ?? null, located: !!here, outside: !!fix && !here, hasPin: !!dest, exact: !!dest?.exact, problem });
+  };
+  draw();
+  if (follow) {
+    if (!window.isSecureContext || !navigator.geolocation) draw('insecure');
+    else {
+      stopWatching();
+      watchId = navigator.geolocation.watchPosition(
+        (p) => { lastFix = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.min(p.coords.accuracy || 0, 150) }; draw(); },
+        (err) => draw(err.code === 1 ? 'denied' : 'unavailable'),
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
+      );
+    }
+  }
+  return { recentre: fit };
 }
 
 const drawStreet = (map, street) => window.L.polyline(street.lines, { color: '#a86f0c', weight: 5, opacity: 0.85, interactive: false }).addTo(map);

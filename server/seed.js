@@ -14,9 +14,8 @@ import { setNow, now, localDate, localMinutes, localToDate, addDays, iso } from 
 export const DEMO_PASSWORD = 'waterbonia-demo';
 export const DEMO_ACCOUNTS = [
   { role: 'Customer', name: 'Maricel Dela Cruz', username: 'maricel', password: DEMO_PASSWORD },
-  { role: 'Dispatcher', name: 'Jonah Reyes', username: 'dispatch', password: DEMO_PASSWORD },
   { role: 'Driver', name: 'Rommel Santos', username: 'rommel', password: DEMO_PASSWORD },
-  { role: 'Manager', name: 'Luz Villanueva', username: 'manager', password: DEMO_PASSWORD },
+  { role: 'Admin', name: 'Luz Villanueva', username: 'manager', password: DEMO_PASSWORD },
 ];
 
 const peso = (n) => n * 100;
@@ -95,7 +94,7 @@ export function seedDemo(db) {
   at(start, 6 * 60);
 
   const manager = { id: addUser('manager', 'Luz Villanueva', '0917 555 0301', 'manager'), role: 'manager' };
-  const dispatcher = { id: addUser('dispatch', 'Jonah Reyes', '0917 555 0302', 'dispatcher'), role: 'dispatcher' };
+  const dispatcher = manager; // the admin takes the phone orders and sends out the drivers
   const driverRows = [
     ['rommel', 'Rommel Santos', '0917 555 0303', 'Tricycle with sidecar', 20],
     ['ed', 'Edgar Cruz', '0917 555 0304', 'Multicab van', 40],
@@ -242,7 +241,7 @@ export function seedDemo(db) {
       }
     }
 
-    // the dispatcher deals with yesterday's failures: fix the address, then either resend or close
+    // the admin deals with yesterday's failures: fix the address, then either resend or close
     at(date, 18 * 60);
     for (const o of svc.listOrders(manager, { status: 'failed' })) {
       if (o.address.status !== 'verified') svc.verifyAddress(dispatcher, o.address.id, { how: 'call' });
