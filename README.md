@@ -1,0 +1,183 @@
+# Waterbonia
+
+A web-based water delivery and container inventory management system, built from the project proposal
+*Waterbonia: A Web-Based Water Delivery and Container Inventory Management System* (SBIT-2D, 2026-2027).
+The study's setting is AQUAGAB Water Refilling Station.
+
+## Run it
+
+You need [Node.js](https://nodejs.org) 22.13 or newer.
+
+```bash
+npm install
+```
+
+```bash
+npm start
+```
+
+Open http://localhost:3000. The first run builds a demo database, which takes a few seconds. The sign-in
+page has one button per role, so you can switch between Customer, Dispatcher, Driver and Manager without
+typing anything.
+
+| Role | Username | Password |
+| --- | --- | --- |
+| Customer | `maricel` | `waterbonia-demo` |
+| Dispatcher | `dispatch` | `waterbonia-demo` |
+| Driver | `rommel` (also `ed`, `nilo`) | `waterbonia-demo` |
+| Manager | `manager` | `waterbonia-demo` |
+
+**Before a presentation, re-create the demo data on the same day.** "Today" in the demo is the day it was
+built. Stop the server, then:
+
+```bash
+npm run seed
+```
+
+The demo looks best when built during delivery hours. Dispatch decisions depend on the time: late in the
+evening, today's waiting orders correctly show as Late instead of Ready or Hold.
+
+Run the automated tests:
+
+```bash
+npm test
+```
+
+## Built to be easy for the manager
+
+The manager has five places to go, with Settings set apart:
+
+| Where | The question it answers |
+| --- | --- |
+| **Today** | What needs me? A to-do list where each line has one action, then the trucks and how the day is going. |
+| **Orders** | Three tabs in the order an order moves: To confirm, To send out, On the road. |
+| **Customers** | Who are they and is their address right? A list, or everyone on the map. |
+| **Gallons** | Where are my containers, and what needs refilling? Stock history stays closed until opened. |
+| **Reports** | How are we doing? Deliveries, Problems, Gallons, Sales. |
+| **Settings** | Prices, Team, Driver schedule, Station and rules. |
+
+Nothing was removed. Detail that is rarely needed sits one click further in.
+
+## What each person sees first
+
+| Person | First screen | Main action |
+| --- | --- | --- |
+| **Returning customer** | Their usual order, with day and time | **Order this**, one tap. The full form is under "Order something different". |
+| **New customer** | The order form | **Place order**, in a bar that stays above the thumb |
+| **Driver** | The next stop: where, what to look for, what to hand over | **I am at the door**, then **Delivered**, which stays on screen |
+| **Dispatcher** | Orders grouped by the job: failed, address to check, ready | One kind of button per group. Failure reasons show in the list. |
+| **Manager** | A to-do list of what needs them | One button per line |
+
+## How it answers the proposal
+
+### The problems named in the rationale
+
+| Problem in the study | What the system does |
+| --- | --- |
+| Wrong type of water sent (round instead of slim with tap) | Round and slim have different drawn shapes and their own colours on every screen, from the order form to the driver's phone. The driver must tick that the gallon types match before a delivery can be saved. Customers can report a wrong type, and it is counted in the reports. |
+| Incorrect addresses and unverified landmarks | An order **cannot be confirmed** until its address is verified. A landmark is required on every address. Changing where an address is cancels its verification. |
+| Drivers finding the way by trial and error | The driver sees the landmark, a Call button, a Directions button and a route map. A failed "could not find it" sends the address back to the dispatcher, so the next driver does not lose time on it too. The driver can pin the gate on the map and add a better landmark at the door. |
+| Wasted time and fuel | Orders are grouped by area of the barangay and delivery time, and stops are put in nearest-next order from the station. |
+| Managers cannot monitor drivers | The Today screen shows every driver out as a row of stops, updating live. Every order keeps a dated history of who did what. |
+| Difficult to keep track of gallons | Every container movement is written to a ledger: station, delivery, customer and back. The "Where the gallons are" table reads from it. |
+| Gallons reconciled by hand at the end of the day | The driver counts what came back at the end of each trip. Any difference from what the ledger expects is written off, logged, and sent to the manager as a problem. |
+
+### The specific objectives
+
+| Objective | Feature | Where |
+| --- | --- | --- |
+| 1. Order management: gallon type, quantity, delivery details | Order form with gallon type, quantity, new containers, address, day, time and note. Customers order online; dispatchers take phone orders. Prices are saved with the order, and a double tap cannot create two orders. | Customer: Order water. Staff: Orders, Take phone order |
+| 2. Customer address and location management | Saved addresses with landmark, contact and map pin. Verified, Not checked yet and Reported wrong statuses. A verification step where the dispatcher reads the details back to the customer. | Customer: Addresses. Staff: Customers, Check address |
+| 3. Delivery assignment and tracking | Assign orders to a driver, with vehicle capacity checks. Status runs from New to Delivered or Failed. Customers see the status and how many stops are before theirs, without reloading. | Staff: Orders, To send out. Driver: My stops. Customer: My orders. Manager: Today |
+| 4. Reports on orders, deliveries and inventory | Delivery success, on-time rate, by driver, recurring errors by type, address, street and area, gallon movement, count mismatches, sales and unpaid orders. Compared with the previous period, printable, and exportable to CSV. | Manager: Reports |
+
+### The significance section
+
+| Who | What they get |
+| --- | --- |
+| Employees and drivers | Clear stop lists with verified addresses and landmarks, in driving order. A driver schedule. |
+| Manager | Monitoring from dispatch to completion, gallon inventory, and reports on recurring errors. |
+| Business | Fewer failed trips, and a record of what each failure cost. |
+| Customers | Easy ordering, real-time status, prices and printable payment receipts. |
+
+### The related studies
+
+**Aram (2024)** evaluated quantity-based batching and schedule-based dispatching, and found combining them
+reduces cost. The To send out tab on the Orders screen does exactly this. A batch is **Ready** once it holds enough gallons
+(default 12), **Send now** once it reaches its send-by time (default 2 hours before the delivery time ends)
+however small it is, and **Hold** until then. The manager sets both numbers in Settings, under Station and rules. The logic
+is in [server/dispatch.js](server/dispatch.js).
+
+**Akinruwa and Kalu (2025)** stress speed, dependability and responsiveness in last-mile delivery. The
+on-time rate, delivery success rate and live status are the system's measures of those three.
+
+## The delivery flow
+
+1. A customer orders online, or a dispatcher takes a phone order.
+2. The dispatcher verifies the address if needed, then confirms the order.
+3. Dispatch groups confirmed orders and says which should leave now. The dispatcher assigns them to a driver.
+4. The driver checks the load against the list and starts the trip. Filled gallons move out for delivery in the ledger.
+5. At each stop the driver records gallons delivered, empties collected and payment, or marks it as failed with a reason.
+6. At the end of the trip the driver counts what came back. Differences go to the manager.
+7. The customer gets a receipt, and it all flows into the reports.
+
+## The service area: Barangay Nagkaisang Nayon
+
+The app serves one barangay: Nagkaisang Nayon, Novaliches, Quezon City 1125.
+
+- **Maps stay inside it.** Every map opens on the barangay with its boundary outlined and the outside dimmed. It cannot be dragged away or zoomed out past the barangay.
+- **Pins must be inside it.** A customer, dispatcher or manager who pins outside is refused, and the server checks this too. A driver's GPS reading just outside the line is ignored, so it can never stop a delivery that really happened.
+- **Addresses are street-level.** Barangay and city are filled in by the system. The customer gives a house, block or lot number and picks one of the barangay's 209 real streets. Choosing a street highlights it on the map. If that house number is already on OpenStreetMap, the pin drops there by itself. Choosing a known place as the landmark moves the map to it.
+- **A missing street still works.** If a street is not on the list, the customer can type it and pin their gate. An address with neither a listed street nor a pin inside the barangay is refused.
+- **An address with no pin yet** is shown as its whole street, and is routed by the middle of that street until someone pins the gate.
+- **Four delivery areas.** Dispatch can't batch by barangay any more, so it batches by Northeast, Northwest, Southeast and Southwest area. Reports break problems down by area and by street. The Customers screen shows every saved address on one map, under Map.
+
+The boundary, streets, landmarks and house numbers are saved in [public/geo/service-area.json](public/geo/service-area.json), so the app does not query OpenStreetMap for them while running. To refresh them, or to serve a different barangay, change `RELATION` in [scripts/build-geo.mjs](scripts/build-geo.mjs) and run:
+
+```bash
+node scripts/build-geo.mjs
+```
+
+Map data © OpenStreetMap contributors, under the [Open Database License](https://www.openstreetmap.org/copyright).
+
+## How it is built
+
+- **Server:** Node.js and Express. [server/services.js](server/services.js) holds the business rules, and [server/app.js](server/app.js) decides who may call what.
+- **Database:** SQLite, through Node's built-in `node:sqlite`, stored in `data/waterbonia.db`. The schema is in [server/db.js](server/db.js). Money is stored as whole centavos.
+- **Screens:** plain JavaScript modules with no build step, in [public/js/pages](public/js/pages). Maps use Leaflet with OpenStreetMap.
+- **Live updates:** Server-Sent Events. The server only says "something changed", and each page refetches through the normal checked routes.
+- **Security:** salted scrypt passwords, hashed session tokens in HttpOnly cookies, sign-in rate limiting, role and ownership checks on every route, escaped output, and a Content Security Policy.
+
+## Things to replace with real information
+
+The prices, items, station address and phone numbers are AQUA GAB's own, from its price list. All other demo data is made up: every customer, driver, house number and sales figure. The streets are real, but nobody in the demo lives on them. These in particular are
+**assumptions, not facts from the study**, so confirm them with AQUAGAB:
+
+| Assumption | Where to change it |
+| --- | --- |
+| The pin for #28 Pasacola St. is approximate. It sits beside #33 Pasacola Road, the closest house number on the map | Manager: Settings, Station and rules |
+| A slim gallon takes the Big cap when filled, and a round gallon takes the Round gallon cap | `FILL_CAP` in [server/services.js](server/services.js) |
+| Smaller refills (10, 8, 7, 6 liters) go in the customer's own container, so no stock count is kept | `track` in [server/seed.js](server/seed.js) |
+| A "Gallon without refill" sale does not take a gallon off the empties count, since the sheet does not say which type | [server/seed.js](server/seed.js) |
+| Delivery times: 8 AM to 12 NN and 1 PM to 5 PM | `WINDOWS` in [server/lib.js](server/lib.js) |
+| A group leaves at 12 gallons, or 2 hours before the end | Manager: Settings, Station and rules |
+| Drivers and vehicles | Demo data in [server/seed.js](server/seed.js), or Manager: Settings, Team |
+| The boundary is OpenStreetMap's, drawn by volunteers. Check it against the barangay's official map | [scripts/build-geo.mjs](scripts/build-geo.mjs) |
+| The four delivery areas are an even split by number of streets, not official divisions | `zoneOf` in [server/geo.js](server/geo.js) |
+| Cash or GCash on delivery | [server/services.js](server/services.js) |
+
+## Known limits
+
+- **Few house numbers are mapped.** OpenStreetMap has about 40 for this barangay, so most exact locations will come from customers and drivers pinning gates. Some street names also appear in two separate places, and both are highlighted.
+- **Route order is by straight-line distance,** not actual roads or traffic. It is a reasonable first stop order that the dispatcher or driver can change.
+- **Live status, not live GPS.** Customers see status and stops ahead, not a moving truck on a map.
+- **No online payment.** Payments are recorded when collected, and GCash is a reference number the driver types in.
+- **Receipts are delivery records,** not BIR-registered official receipts.
+- **Map images need internet.** Everything else works on a local network, and pins still show on a blank background. The public OpenStreetMap server is fine for a demo, but its [usage policy](https://operations.osmfoundation.org/policies/tiles/) means a real deployment should use a paid or self-hosted tile provider. Change the address in `baseMap` in [public/js/ui.js](public/js/ui.js) and the `img-src` rule in [server/app.js](server/app.js).
+- **"Use my location" needs HTTPS** on any address other than localhost.
+
+## Running it for real
+
+Set `NODE_ENV=production` and `WB_ADMIN_PASSWORD` (12 or more characters). This starts with no demo data or
+demo accounts, turns off the demo buttons, and creates one account named `manager`. Serve it behind HTTPS.
+Back up the `data/` folder.
