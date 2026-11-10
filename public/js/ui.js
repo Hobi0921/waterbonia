@@ -150,8 +150,21 @@ export const spotOf = (a) => {
 };
 export const hasSpot = (a) => !!spotOf(a);
 
+// The refilling station, marked on every map so people can place themselves against it.
+let station = null;
+export const setStation = (s) => { station = s; };
+const STATION_PIN = '<svg viewBox="0 0 36 44" width="36" height="44" aria-hidden="true"><path class="sp-body" d="M18 42.500C18 42.500 33 28.600 33 16.500a15 15 0 0 0-30 0C3 28.600 18 42.500 18 42.500Z"/><path class="sp-drop" d="M18 7.500c3 3.700 5.600 6.600 5.600 9.800a5.600 5.600 0 0 1-11.200 0c0-3.200 2.600-6.100 5.600-9.800Z"/></svg>';
+const stationIcon = (label = 'Station') => window.L.divIcon({ className: '', html: `<div class="station-pin">${STATION_PIN}<span>${escape(label)}</span></div>`, iconSize: [36, 44], iconAnchor: [18, 43], popupAnchor: [0, -40] });
+function addStation(map) {
+  if (!station || !Number.isFinite(station.lat) || !Number.isFinite(station.lng)) return;
+  const phones = [station.phone, station.phone2].filter(Boolean).map(escape).join(' · ');
+  window.L.marker([station.lat, station.lng], { icon: stationIcon(), title: station.name, alt: 'Water station', zIndexOffset: -200 })
+    .bindPopup(`<b>${escape(station.name)}</b><br>${escape(station.address)}${phones ? `<br>${phones}` : ''}`)
+    .addTo(map);
+}
+
 // Every map shows the barangay and nothing else: it cannot be dragged or zoomed away, and the outside is dimmed.
-function baseMap(el) {
+function baseMap(el, { withStation = true } = {}) {
   const L = window.L;
   const bounds = L.latLngBounds(geo.bounds);
   // quarter-step zoom lets the barangay fill the frame, whatever the frame's shape
@@ -175,6 +188,7 @@ function baseMap(el) {
     tiles.once('tileload', () => note.remove());
   });
   activeMaps.push(map);
+  if (withStation) addStation(map);
   return map;
 }
 const pinIcon = (label, cls = '') => window.L.divIcon({ className: '', html: `<div class="map-pin ${cls}">${escape(label)}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
@@ -183,7 +197,6 @@ export function routeMap(el, station, stops) {
   if (!window.L || !el) return;
   const map = baseMap(el);
   const pts = [[station.lat, station.lng]];
-  window.L.marker([station.lat, station.lng], { icon: pinIcon('S', 'station'), title: 'Station' }).addTo(map);
   for (const s of stops) {
     const spot = spotOf(s.address);
     if (!spot) continue;
@@ -193,7 +206,8 @@ export function routeMap(el, station, stops) {
   }
   if (pts.length > 1) {
     window.L.polyline(pts, { color: '#1b6c80', weight: 2, opacity: 0.6, dashArray: '4 6' }).addTo(map);
-    map.fitBounds(pts, { padding: [28, 28], maxZoom: 17 });
+    // room for the station pin, which stands taller than a stop and carries its name underneath
+    map.fitBounds(pts, { paddingTopLeft: [28, 52], paddingBottomRight: [28, 44], maxZoom: 17 });
   }
 }
 
@@ -230,14 +244,15 @@ export function addressesMap(el, customers) {
 }
 
 // A map to choose a spot on. A spot outside the barangay is refused.
-export function pickerMap(el, start, onPick, onOutside = () => {}) {
+// With asStation, the spot being chosen is the station itself, so it is drawn as the station.
+export function pickerMap(el, start, onPick, onOutside = () => {}, { asStation = false } = {}) {
   if (!window.L || !el) return null;
-  const map = baseMap(el);
+  const map = baseMap(el, { withStation: !asStation });
   let marker = null;
   let streetLine = null;
   const place = (lat, lng) => {
     if (marker) marker.setLatLng([lat, lng]);
-    else marker = window.L.marker([lat, lng], { icon: pinIcon('') }).addTo(map);
+    else marker = window.L.marker([lat, lng], { icon: asStation ? stationIcon() : pinIcon('') }).addTo(map);
   };
   if (start?.lat != null) {
     place(start.lat, start.lng);

@@ -1,5 +1,5 @@
 // Dispatcher screens, also used by the manager: orders, phone orders, sending out, customers, problems, schedule.
-import { html, api, post, del, actions, forms, inputs, changes, peso, today, addDays, dayLabel, dateTime, shortDate, plural, minutesLabel, WINDOW_SHORT, toast, openDialog, closeDialog } from '../core.js';
+import { html, api, post, patch, del, actions, forms, inputs, changes, peso, today, addDays, dayLabel, dateTime, shortDate, plural, minutesLabel, WINDOW_SHORT, toast, openDialog, closeDialog } from '../core.js';
 import {
   icon, lines, statusPill, addressPill, addressHow, addressBlock, titleRow, emptyBox, whenLabel, addressLine, avatar, openVerifyDialog, openAddressDialog,
   timeline, orderTotals, routeMap, pointMap, addressesMap, hasSpot, streetField, areaName, telUrl, ISSUE_WORDS, lineChip, sectionTabs, settingsTabs, disclosure,
@@ -445,7 +445,7 @@ let bookView = 'list';
 export const customersPage = {
   title: () => 'Customers',
   load: () => api('/customers'),
-  view(customers) {
+  view(customers, ctx) {
     const needing = customers.filter((c) => c.addresses.some((a) => a.status !== 'verified'));
     const shown = bookFilter === 'needs' ? needing : customers;
     const checks = needing.reduce((n, c) => n + c.addresses.filter((a) => a.status !== 'verified').length, 0);
@@ -457,15 +457,14 @@ export const customersPage = {
           <label><input type="radio" name="book" value="all" data-change="bookFilter" ${bookFilter === 'all' ? 'checked' : ''}><span>Everyone</span></label>
           <label><input type="radio" name="book" value="needs" data-change="bookFilter" ${bookFilter === 'needs' ? 'checked' : ''}><span>To check, ${needing.length}</span></label>
         </div>` : ''}
-        <span class="spacer"></span>
-        <div class="seg" role="radiogroup" aria-label="View">
+          <div class="seg" role="radiogroup" aria-label="View">
           <label><input type="radio" name="bookview" value="list" data-change="bookView" ${bookView === 'list' ? 'checked' : ''}><span>List</span></label>
           <label><input type="radio" name="bookview" value="map" data-change="bookView" ${bookView === 'map' ? 'checked' : ''}><span>Map</span></label>
         </div>
       </div>
       ${bookView === 'map' ? html`<section class="panel">
         <header><h2>Barangay ${areaName()}</h2>
-          <span class="strip-legend"><span><i class="dot" style="background:var(--accent)"></i>Verified</span><span><i class="dot" style="background:var(--slim)"></i>To check</span><span><i class="dot" style="background:var(--negative)"></i>Reported wrong</span><span><i class="dot todo"></i>Street only, no exact pin</span></span>
+          <span class="strip-legend"><span><i class="dot" style="background:#123f4c"></i>Station</span><span><i class="dot" style="background:var(--accent)"></i>Verified</span><span><i class="dot" style="background:var(--slim)"></i>To check</span><span><i class="dot" style="background:var(--negative)"></i>Reported wrong</span><span><i class="dot todo"></i>Street only, no exact pin</span></span>
         </header>
         <div id="book-map" class="map book-map"></div>
       </section>` : html`<section id="book">
@@ -474,6 +473,8 @@ export const customersPage = {
             <span class="identity">${c.name}</span>
             <a class="sub-line" href="${telUrl(c.phone)}">${c.phone}</a>
             <button class="text-btn small book-add" data-act="addAddressTo" data-id="${c.id}">Add address</button>
+            ${c.has_login && !c.login_active ? html`<span class="pill neg">Login off</span>` : ''}
+            ${ctx.isManager && c.has_login ? html`<button class="text-btn small book-add" data-act="customerLogin" data-id="${c.id}">Login</button>` : ''}
           </div>
           <div class="stack-s">${c.addresses.map((a) => html`<div class="between" style="align-items:flex-start">
             <div class="grow addr-lines">
@@ -491,6 +492,30 @@ export const customersPage = {
 };
 customersPage.after = (root, customers) => addressesMap(root.querySelector('#book-map'), customers);
 changes.bookView = (el, ctx) => { bookView = el.value; ctx.rerender(); };
+// the manager's controls over a customer's own sign-in: a forgotten password, or an account to switch off
+actions.customerLogin = (el, ctx) => {
+  const c = ctx.data.find((x) => x.id === Number(el.dataset.id));
+  openDialog(html`<form class="dlg" data-form="customerPassword">
+    <input type="hidden" name="id" value="${c.id}">
+    <div class="dlg-head"><h2>Login for ${c.name}</h2><button class="icon-btn" type="button" data-act="closeDialog" aria-label="Close">${icon.x}</button></div>
+    <p class="muted">Signs in as <b>${c.username}</b>.${c.login_active ? '' : ' This login is switched off.'}</p>
+    <div class="field"><label for="cl-p">New password</label><input class="input" id="cl-p" name="password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="cl-h"><span class="hint" id="cl-h">At least 8 characters. Check it is really them first, for example by calling the number on file. They choose their own password when they next sign in.</span></div>
+    <p class="form-error" role="alert"></p>
+    <div class="dlg-foot">
+      <button class="btn ${c.login_active ? 'ghost danger' : ''}" type="button" style="margin-right:auto" data-act="toggleCustomerLogin" data-id="${c.id}" data-active="${c.login_active ? '1' : ''}">${c.login_active ? 'Switch login off' : 'Switch login on'}</button>
+      <span class="spacer"></span>
+      <button class="btn" type="button" data-act="closeDialog">Cancel</button><button class="btn primary">Reset password</button>
+    </div>
+  </form>`);
+};
+forms.customerPassword = async (v) => { await patch(`/customers/${v.id}/login`, { password: v.password }); closeDialog(); toast('Password reset'); };
+actions.toggleCustomerLogin = async (el, ctx) => {
+  const on = !el.dataset.active;
+  await patch(`/customers/${el.dataset.id}/login`, { active: on });
+  closeDialog();
+  toast(on ? 'Login switched on' : 'Login switched off. Phone orders still work.');
+  ctx.refresh();
+};
 const findAddress = (ctx, el) => {
   const c = ctx.data.find((x) => x.id === Number(el.dataset.customer));
   return { customer: c, address: c.addresses.find((a) => a.id === Number(el.dataset.id)) };

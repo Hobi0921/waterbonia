@@ -296,7 +296,16 @@ a.stop-seg:hover { border-color: var(--control); }
 .map { height: 280px; border-radius: var(--radius-card); border: 1px solid var(--border); background: var(--raised); z-index: 0; }
 .map.tall { height: 420px; }
 .map-pin { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font: 600 12px/1 var(--font); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); background: var(--accent); }
-.map-pin.station { background: var(--primary); border-radius: 6px; }
+.station-pin { position: relative; width: 36px; height: 44px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4)); cursor: pointer; }
+.station-pin svg { display: block; }
+.station-pin .sp-body { fill: #123f4c; stroke: #fff; stroke-width: 2; }
+.station-pin .sp-drop { fill: #fff; }
+.station-pin span { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 2px; padding: 1px 6px; border-radius: 4px; background: #123f4c; color: #fff; font: 600 11px/16px var(--font); white-space: nowrap; }
+.pw { position: relative; display: block; }
+.pw .input { width: 100%; padding-right: 64px; }
+.pw-toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-width: 52px; height: 36px; padding: 0 8px; }
+/* a title keeps a readable width; its buttons drop below it on a narrow screen instead of squeezing it */
+.title-row > .grow { min-width: min(100%, 11rem); }
 .map-pin.done { background: #7f8b90; }
 .map-pin.bad { background: var(--negative); }
 .leaflet-container { font-family: var(--font); }

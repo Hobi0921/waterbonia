@@ -270,7 +270,7 @@ export function createServices(db, notify = () => {}) {
   function listCustomers(actor, { q: search = '', needs = '' } = {}) {
     if (!isStaff(actor)) throw forbidden();
     const term = `%${String(search).trim().slice(0, 60).replace(/[%_]/g, '')}%`;
-    const customers = q(`SELECT c.*, u.username IS NOT NULL AS has_login,
+    const customers = q(`SELECT c.*, u.username IS NOT NULL AS has_login, u.username, u.active AS login_active,
         (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) AS order_count,
         (SELECT MAX(o.created_at) FROM orders o WHERE o.customer_id = c.id) AS last_order_at
       FROM customers c LEFT JOIN users u ON u.id = c.user_id
@@ -280,7 +280,7 @@ export function createServices(db, notify = () => {}) {
     const addresses = ids.length ? q(`SELECT a.*, (SELECT COUNT(*) FROM issues i WHERE i.address_id = a.id AND i.type IN ('wrong_address','cannot_find')) AS error_count
       FROM addresses a WHERE a.archived = 0 AND a.customer_id IN (${placeholders(ids)}) ORDER BY a.id`).all(...ids) : [];
     const balances = customerBalances(ids);
-    let result = customers.map((c) => ({ ...c, has_login: !!c.has_login, addresses: addresses.filter((a) => a.customer_id === c.id).map(addressRow), balances: balances[c.id] ?? [] }));
+    let result = customers.map((c) => ({ ...c, has_login: !!c.has_login, login_active: !!c.login_active, addresses: addresses.filter((a) => a.customer_id === c.id).map(addressRow), balances: balances[c.id] ?? [] }));
     if (needs === 'verification') result = result.filter((c) => c.addresses.some((a) => a.status !== 'verified'));
     return result;
   }

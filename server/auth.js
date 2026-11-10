@@ -1,6 +1,6 @@
 // Accounts and sessions. Passwords are stored as salted scrypt hashes; a session cookie holds a random
 // token and the database keeps only its hash, so a leaked database cannot be replayed as a login.
-import { scryptSync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { scrypt, scryptSync, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { tx } from './db.js';
 import { HttpError, bad, conflict, forbidden, notFound, iso, now, str, int, phone, oneOf } from './lib.js';
 
@@ -17,6 +17,14 @@ export function checkPassword(password, stored) {
   const expected = Buffer.from(hashHex, 'hex');
   const actual = scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length);
   return timingSafeEqual(actual, expected);
+}
+// Sign-in hashes off the main thread, so a burst of attempts cannot hold up everybody else's requests.
+export function checkPasswordAsync(password, stored) {
+  const [, saltHex, hashHex] = stored.split(':');
+  const expected = Buffer.from(hashHex, 'hex');
+  return new Promise((resolve, reject) => {
+    scrypt(password, Buffer.from(saltHex, 'hex'), expected.length, (err, actual) => (err ? reject(err) : resolve(timingSafeEqual(actual, expected))));
+  });
 }
 // Verified against when the username does not exist, so both answers take the same time.
 const DUMMY_HASH = hashPassword(randomBytes(16).toString('hex'));
@@ -47,14 +55,26 @@ class Limiter {
     const e = this.hits.get(key);
     if (!e || Date.now() - e.first > this.windowMs) this.hits.set(key, { first: Date.now(), count: 1 });
     else e.count += 1;
-    if (this.hits.size > 10000) this.hits.clear();
+    if (this.hits.size > 10000) this.trim();
+  }
+  // Drops what has expired, then the oldest. Never everything at once: that would hand a flood of made-up names a clean slate.
+  trim() {
+    const cutoff = Date.now() - this.windowMs;
+    for (const [k, e] of this.hits) if (e.first < cutoff) this.hits.delete(k);
+    for (const k of this.hits.keys()) { if (this.hits.size <= 8000) break; this.hits.delete(k); }
   }
   clear(key) { this.hits.delete(key); }
 }
 
 export function createAuth(db) {
   const q = (sql) => db.prepare(sql);
+  // Three counts of failed sign-ins: one connection on one account, one connection on any account,
+  // and one account from any connection.
   const loginLimit = new Limiter(8, 15 * 60 * 1000);
+  const ipLimit = new Limiter(40, 15 * 60 * 1000);
+  const accountLimit = new Limiter(25, 15 * 60 * 1000);
+  const MAX_CHECKS = 8; // password checks in flight at once
+  let checking = 0;
   const registerLimit = new Limiter(20, 60 * 60 * 1000);
 
   function startSession(userId) {
@@ -67,23 +87,33 @@ export function createAuth(db) {
 
   function userFromToken(token) {
     if (!token) return null;
-    const row = q(`SELECT u.id, u.username, u.full_name, u.phone, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+    const row = q(`SELECT u.id, u.username, u.full_name, u.phone, u.role, u.must_change_password FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`).get(tokenHash(token), iso());
-    return row ?? null;
+    if (!row) return null;
+    const { must_change_password: mustChange, ...user } = row;
+    return { ...user, must_change: !!mustChange };
   }
 
-  function login(body, ip) {
-    const username = typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
-    const password = typeof body.password === 'string' ? body.password : '';
+  async function login(body, ip) {
+    const username = typeof body.username === 'string' ? body.username.trim().toLowerCase().slice(0, 40) : '';
+    const password = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
     const key = `${ip}|${username}`;
-    if (loginLimit.blocked(key)) throw new HttpError(429, 'too_many_attempts', 'Too many attempts. Wait 15 minutes and try again.');
+    if (loginLimit.blocked(key) || ipLimit.blocked(ip) || accountLimit.blocked(username)) {
+      throw new HttpError(429, 'too_many_attempts', 'Too many attempts. Wait 15 minutes and try again.');
+    }
+    if (checking >= MAX_CHECKS) throw new HttpError(503, 'busy', 'Sign-in is busy. Try again in a moment.');
     const user = q('SELECT * FROM users WHERE username = ? AND active = 1').get(username);
-    const ok = checkPassword(password, user ? user.password_hash : DUMMY_HASH);
+    let ok;
+    checking += 1;
+    try { ok = await checkPasswordAsync(password, user ? user.password_hash : DUMMY_HASH); } finally { checking -= 1; }
     if (!user || !ok) {
       loginLimit.hit(key);
+      ipLimit.hit(ip);
+      accountLimit.hit(username);
       throw new HttpError(401, 'bad_credentials', 'That username and password do not match.');
     }
     loginLimit.clear(key);
+    accountLimit.clear(username);
     return startSession(user.id);
   }
 
@@ -110,11 +140,12 @@ export function createAuth(db) {
     return startSession(userId);
   }
 
-  function changePassword(user, body) {
+  function changePassword(user, body = {}) {
     const row = q('SELECT password_hash FROM users WHERE id = ?').get(user.id);
     if (typeof body.current !== 'string' || !checkPassword(body.current, row.password_hash)) throw bad('Your current password is not right.');
     const next = readPassword(body.next, 'New password');
-    q('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(next), user.id);
+    if (next === body.current) throw bad('Choose a password different from the current one.');
+    q('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(hashPassword(next), user.id);
     q('DELETE FROM sessions WHERE user_id = ?').run(user.id);
     return startSession(user.id);
   }
@@ -140,7 +171,8 @@ export function createAuth(db) {
     const capacity = role === 'driver' ? int(Number(body.capacity_gallons), 'Vehicle capacity', { min: 1, max: 500 }) : null;
     const hash = hashPassword(password);
     const id = tx(db, () => {
-      const { lastInsertRowid } = q('INSERT INTO users (username, password_hash, full_name, phone, role, created_at) VALUES (?,?,?,?,?,?)').run(username, hash, fullName, tel, role, iso());
+      // the manager chose this password, so the new person replaces it at their first sign-in
+      const { lastInsertRowid } = q('INSERT INTO users (username, password_hash, full_name, phone, role, must_change_password, created_at) VALUES (?,?,?,?,?,1,?)').run(username, hash, fullName, tel, role, iso());
       const userId = Number(lastInsertRowid);
       if (role === 'driver') q('INSERT INTO driver_profiles (user_id, vehicle, capacity_gallons) VALUES (?,?,?)').run(userId, vehicle, capacity);
       return userId;
@@ -160,8 +192,9 @@ export function createAuth(db) {
         if (!body.active) q('DELETE FROM sessions WHERE user_id = ?').run(userId);
       }
       if (body.password !== undefined) {
-        q('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(readPassword(body.password, 'New password')), userId);
+        q('UPDATE users SET password_hash = ?, must_change_password = ? WHERE id = ?').run(hashPassword(readPassword(body.password, 'New password')), userId === actor.id ? 0 : 1, userId);
         q('DELETE FROM sessions WHERE user_id = ?').run(userId);
+        accountLimit.clear(user.username.toLowerCase());
       }
       if (user.role === 'driver' && (body.vehicle !== undefined || body.capacity_gallons !== undefined)) {
         const p = q('SELECT * FROM driver_profiles WHERE user_id = ?').get(userId);
@@ -173,5 +206,28 @@ export function createAuth(db) {
     return listTeam(actor).find((u) => u.id === userId);
   }
 
-  return { startSession, userFromToken, login, logout, register, changePassword, listTeam, createStaff, updateStaff };
+  // A customer who forgot their password calls the station; the manager can also switch a login off.
+  function updateCustomerLogin(actor, customerId, body = {}) {
+    if (actor.role !== 'manager') throw forbidden();
+    const id = int(Number(customerId), 'Customer', { min: 1 });
+    const customer = q('SELECT id, user_id FROM customers WHERE id = ?').get(id);
+    if (!customer) throw notFound('Customer');
+    const user = customer.user_id ? q("SELECT id, username, active FROM users WHERE id = ? AND role = 'customer'").get(customer.user_id) : null;
+    if (!user) throw bad('This customer orders by phone and has no login.');
+    tx(db, () => {
+      if (body.active !== undefined) {
+        q('UPDATE users SET active = ? WHERE id = ?').run(body.active ? 1 : 0, user.id);
+        if (!body.active) q('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+      }
+      if (body.password !== undefined) {
+        q('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?').run(hashPassword(readPassword(body.password, 'New password')), user.id);
+        q('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+        accountLimit.clear(user.username.toLowerCase());
+      }
+    });
+    const after = q('SELECT username, active FROM users WHERE id = ?').get(user.id);
+    return { customer_id: id, username: after.username, login_active: !!after.active };
+  }
+
+  return { startSession, userFromToken, login, logout, register, changePassword, listTeam, createStaff, updateStaff, updateCustomerLogin };
 }

@@ -369,7 +369,7 @@ actions.toggleStaff = async (el, ctx) => { await patch(`/team/${el.dataset.id}`,
 actions.resetPassword = (el) => openDialog(html`<form class="dlg" data-form="resetPassword">
   <input type="hidden" name="id" value="${el.dataset.id}">
   <div class="dlg-head"><h2>Reset password for ${el.dataset.name}</h2><button class="icon-btn" type="button" data-act="closeDialog" aria-label="Close">${icon.x}</button></div>
-  <div class="field"><label for="rp">New password</label><input class="input" id="rp" name="password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="rp-h"><span class="hint" id="rp-h">At least 8 characters. This signs them out everywhere.</span></div>
+  <div class="field"><label for="rp">New password</label><input class="input" id="rp" name="password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="rp-h"><span class="hint" id="rp-h">At least 8 characters. This signs them out everywhere, and they choose their own password when they next sign in.</span></div>
   <p class="form-error" role="alert"></p>
   <div class="dlg-foot"><button class="btn" type="button" data-act="closeDialog">Cancel</button><button class="btn primary">Reset password</button></div>
 </form>`);
@@ -451,11 +451,13 @@ export const rulesPage = {
   },
   after(root, s) {
     stationPin = { lat: Number(s.station_lat), lng: Number(s.station_lng) };
-    pickerMap(root.querySelector('#station-map'), stationPin, (lat, lng) => { stationPin = { lat, lng }; }, () => toast('The station must be inside the barangay.', 'bad'));
+    pickerMap(root.querySelector('#station-map'), stationPin, (lat, lng) => { stationPin = { lat, lng }; }, () => toast('The station must be inside the barangay.', 'bad'), { asStation: true });
   },
 };
 forms.saveRules = async (v) => { await patch('/settings', { batch_min_gallons: Number(v.batch_min_gallons), dispatch_cutoff_minutes: Number(v.dispatch_cutoff_minutes) }); toast('Saved'); };
-forms.saveStation = async (v) => {
+forms.saveStation = async (v, form, ctx) => {
   await patch('/settings', { station_name: v.station_name, station_address: v.station_address, station_phone: v.station_phone, station_phone_2: v.station_phone_2, station_lat: stationPin.lat, station_lng: stationPin.lng });
+  // the maps on every screen follow the new spot straight away
+  Object.assign(ctx.me.station, { name: v.station_name, address: v.station_address, phone: v.station_phone, phone2: v.station_phone_2, lat: stationPin.lat, lng: stationPin.lng });
   toast('Station saved');
 };

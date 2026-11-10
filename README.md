@@ -147,6 +147,8 @@ Map data © OpenStreetMap contributors, under the [Open Database License](https:
 - **Screens:** plain JavaScript modules with no build step, in [public/js/pages](public/js/pages). Maps use Leaflet with OpenStreetMap.
 - **Live updates:** Server-Sent Events. The server only says "something changed", and each page refetches through the normal checked routes.
 - **Security:** salted scrypt passwords, hashed session tokens in HttpOnly cookies, sign-in rate limiting, role and ownership checks on every route, escaped output, and a Content Security Policy.
+- **Accounts:** failed sign-ins are limited per connection, per account and per pair of the two. A password set by the manager (a new team member, or a reset) must be replaced at the next sign-in before anything else opens. The manager can reset a customer's forgotten password or switch their login off from the Customers page.
+- **Demo sign-in buttons** only appear on the computer running the app. Other devices on a shared link or the same Wi-Fi see a plain sign-in form; give them a login yourself, or start the app with `WB_SHARE_DEMO=1` to show the buttons to everyone. The demo passwords are public, so **never put real customer information into a demo database**.
 
 ## Things to replace with real information
 

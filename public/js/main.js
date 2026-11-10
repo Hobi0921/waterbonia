@@ -1,6 +1,6 @@
 // Boot, sign-in, the shell around every screen, routing and live updates.
 import { html, api, post, actions, forms, changes, inputs, formValues, toast, closeDialog, dialogIsOpen, openDialog, wireDialog, setSignedOutHandler, ApiError } from './core.js';
-import { icon, mark, gallon, avatar, clearMaps, loadGeo } from './ui.js';
+import { icon, mark, gallon, avatar, clearMaps, loadGeo, setStation } from './ui.js';
 import * as customer from './pages/customer.js';
 import * as staff from './pages/staff.js';
 import * as driver from './pages/driver.js';
@@ -307,8 +307,8 @@ actions.print = () => window.print();
 actions.signOut = async () => { stopLive(); await post('/auth/logout'); location.hash = ''; boot(); };
 actions.changePassword = () => openDialog(html`<form class="dlg" data-form="changePassword">
   <div class="dlg-head"><h2>Change password</h2><button class="icon-btn" type="button" data-act="closeDialog" aria-label="Close">${icon.x}</button></div>
-  <div class="field"><label for="pw-cur">Current password</label><input class="input" id="pw-cur" name="current" type="password" required autocomplete="current-password"></div>
-  <div class="field"><label for="pw-new">New password</label><input class="input" id="pw-new" name="next" type="password" required minlength="8" autocomplete="new-password" aria-describedby="pw-h"><span class="hint" id="pw-h">At least 8 characters.</span></div>
+  <div class="field"><label for="pw-cur">Current password</label><span class="pw"><input class="input" id="pw-cur" name="current" type="password" required autocomplete="current-password"><button class="text-btn pw-toggle" type="button" data-act="togglePassword" aria-pressed="false">Show</button></span></div>
+  <div class="field"><label for="pw-new">New password</label><span class="pw"><input class="input" id="pw-new" name="next" type="password" required minlength="8" autocomplete="new-password" aria-describedby="pw-h"><button class="text-btn pw-toggle" type="button" data-act="togglePassword" aria-pressed="false">Show</button></span><span class="hint" id="pw-h">At least 8 characters.</span></div>
   <p class="form-error" role="alert"></p>
   <div class="dlg-foot"><button class="btn" type="button" data-act="closeDialog">Cancel</button><button class="btn primary">Change password</button></div>
 </form>`);
@@ -319,7 +319,7 @@ let authMode = 'signin';
 let demoAccounts = [];
 
 function renderAuth() {
-  document.title = 'Sign in · Waterbonia';
+  document.title = `${authMode === 'newPassword' ? 'Choose a password' : authMode === 'register' ? 'Create an account' : 'Sign in'} · Waterbonia`;
   root.innerHTML = String(html`<div class="auth">
     <section class="auth-side">
       <div class="brand" style="padding:0">${mark(32)}<span><b style="font-size:18px">Waterbonia</b><span>${me?.station?.name ?? ''}</span></span></div>
@@ -333,14 +333,14 @@ function renderAuth() {
       </div>
     </section>
     <section class="auth-form-wrap">
-      ${authMode === 'signin' ? signInForm() : registerForm()}
+      ${authMode === 'newPassword' ? newPasswordForm() : authMode === 'signin' ? signInForm() : registerForm()}
     </section>
   </div>`);
 }
 const signInForm = () => html`<form class="auth-form" data-form="signIn">
   <h2>Sign in</h2>
   <div class="field"><label for="u">Username</label><input class="input" id="u" name="username" required autocomplete="username" autocapitalize="none"></div>
-  <div class="field"><label for="p">Password</label><input class="input" id="p" name="password" type="password" required autocomplete="current-password"></div>
+  <div class="field"><label for="p">Password</label><span class="pw"><input class="input" id="p" name="password" type="password" required autocomplete="current-password"><button class="text-btn pw-toggle" type="button" data-act="togglePassword" aria-pressed="false">Show</button></span></div>
   <p class="form-error" role="alert"></p>
   <button class="btn primary big full">Sign in</button>
   <p class="muted">New customer? <button class="text-btn" type="button" data-act="showRegister">Create an account</button></p>
@@ -349,16 +349,35 @@ const signInForm = () => html`<form class="auth-form" data-form="signIn">
     <div class="demo-list">${demoAccounts.map((d) => html`<button class="demo-row" type="button" data-act="demoLogin" data-user="${d.username}" data-pass="${d.password}"><b>${d.role}</b><span>${d.name}</span></button>`)}</div>
   </div>` : ''}
 </form>`;
+// shown in place of the app while a password set by the manager is still in use
+const newPasswordForm = () => html`<form class="auth-form" data-form="newPassword">
+  <h2>Choose your own password</h2>
+  <p class="muted">Hello, ${me.user.full_name}. The station set the password you just used. Replace it with one only you know.</p>
+  <div class="field"><label for="np-c">Password you were given</label><span class="pw"><input class="input" id="np-c" name="current" type="password" required autocomplete="current-password"><button class="text-btn pw-toggle" type="button" data-act="togglePassword" aria-pressed="false">Show</button></span></div>
+  <div class="field"><label for="np-n">New password</label><span class="pw"><input class="input" id="np-n" name="next" type="password" required minlength="8" autocomplete="new-password" aria-describedby="np-h"><button class="text-btn pw-toggle" type="button" data-act="togglePassword" aria-pressed="false">Show</button></span><span class="hint" id="np-h">At least 8 characters.</span></div>
+  <p class="form-error" role="alert"></p>
+  <button class="btn primary big full">Save and continue</button>
+  <p class="muted"><button class="text-btn" type="button" data-act="signOut">Sign out</button></p>
+</form>`;
+forms.newPassword = async (v) => { await post('/auth/password', v); toast('Password changed'); boot(); };
 const registerForm = () => html`<form class="auth-form" data-form="register">
   <h2>Create your account</h2>
   <div class="field"><label for="r-n">Full name</label><input class="input" id="r-n" name="full_name" required maxlength="80" autocomplete="name"></div>
   <div class="field"><label for="r-ph">Mobile number</label><input class="input" id="r-ph" name="phone" type="tel" required maxlength="20" autocomplete="tel" placeholder="0917 555 0123"></div>
   <div class="field"><label for="r-u">Username</label><input class="input" id="r-u" name="username" required minlength="3" maxlength="40" autocapitalize="none" autocomplete="username"></div>
-  <div class="field"><label for="r-p">Password</label><input class="input" id="r-p" name="password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="r-p-h"><span class="hint" id="r-p-h">At least 8 characters.</span></div>
+  <div class="field"><label for="r-p">Password</label><span class="pw"><input class="input" id="r-p" name="password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="r-p-h"><button class="text-btn pw-toggle" type="button" data-act="togglePassword" aria-pressed="false">Show</button></span><span class="hint" id="r-p-h">At least 8 characters.</span></div>
   <p class="form-error" role="alert"></p>
   <button class="btn primary big full">Create account</button>
   <p class="muted">Already have one? <button class="text-btn" type="button" data-act="showSignIn">Sign in</button></p>
 </form>`;
+actions.togglePassword = (el) => {
+  const input = el.parentElement.querySelector('input');
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  el.textContent = show ? 'Hide' : 'Show';
+  el.setAttribute('aria-pressed', String(show));
+  input.focus();
+};
 actions.showRegister = () => { authMode = 'register'; renderAuth(); };
 actions.showSignIn = () => { authMode = 'signin'; renderAuth(); };
 actions.demoLogin = async (el) => { await post('/auth/login', { username: el.dataset.user, password: el.dataset.pass }); boot(); };
@@ -380,7 +399,13 @@ async function boot() {
     renderAuth();
     return;
   }
+  if (me.user.must_change) {
+    authMode = 'newPassword';
+    renderAuth();
+    return;
+  }
   await loadGeo();
+  setStation(me.station);
   renderShell();
   connectLive();
   await renderPage();

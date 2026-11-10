@@ -27,7 +27,9 @@ const csvCell = (v) => {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-export function createApp(db, { demoAccounts = null, secureCookies = false } = {}) {
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+export function createApp(db, { demoAccounts = null, shareDemo = false, secureCookies = false } = {}) {
   const app = express();
   const clients = new Set();
 
@@ -56,6 +58,7 @@ export function createApp(db, { demoAccounts = null, secureCookies = false } = {
       // OpenStreetMap refuses map tiles when no Referer is sent, so other sites get the origin and nothing more
       'Referrer-Policy': 'strict-origin-when-cross-origin',
     });
+    if (secureCookies) res.set('Strict-Transport-Security', 'max-age=15552000');
     next();
   });
 
@@ -66,6 +69,8 @@ export function createApp(db, { demoAccounts = null, secureCookies = false } = {
 
   const api = express.Router();
   api.use(express.json({ limit: '100kb' }));
+  // answers hold names, phones and addresses: nothing is kept by the browser or anything in between
+  api.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
   // Cookies are SameSite=Lax; on top of that, writes must be JSON from this site, which a form on another site cannot send.
   api.use((req, res, next) => {
@@ -82,7 +87,16 @@ export function createApp(db, { demoAccounts = null, secureCookies = false } = {
     next();
   });
 
-  const setSession = (res, session) => res.cookie(COOKIE, session.token, { httpOnly: true, sameSite: 'lax', secure: secureCookies, maxAge: session.maxAge, path: '/' });
+  // A starting password set by the manager opens nothing until its owner has replaced it.
+  api.use((req, res, next) => {
+    if (req.user?.must_change && req.path !== '/me' && !req.path.startsWith('/auth/')) {
+      return next(new HttpError(403, 'password_change_required', 'Choose a new password to continue.'));
+    }
+    next();
+  });
+
+  // HTTPS-only whenever the request came over HTTPS, which includes a demo shared through a tunnel
+  const setSession = (req, res, session) => res.cookie(COOKIE, session.token, { httpOnly: true, sameSite: 'lax', secure: secureCookies || req.secure, maxAge: session.maxAge, path: '/' });
   const signedIn = (req, res, next) => (req.user ? next() : next(new HttpError(401, 'not_signed_in', 'Please sign in.')));
   const only = (...roles) => (req, res, next) => {
     if (!req.user) return next(new HttpError(401, 'not_signed_in', 'Please sign in.'));
@@ -103,17 +117,19 @@ export function createApp(db, { demoAccounts = null, secureCookies = false } = {
 
   /* ---------- session ---------- */
   api.get('/me', (req, res) => res.json(me(req)));
-  api.get('/demo-accounts', (req, res) => res.json(demoAccounts ?? []));
-  api.post('/auth/login', (req, res) => { setSession(res, auth.login(req.body ?? {}, req.ip)); res.json({ ok: true }); });
-  api.post('/auth/register', (req, res) => { setSession(res, auth.register(req.body ?? {}, req.ip)); res.status(201).json({ ok: true }); });
+  // The demo sign-in buttons carry passwords, so only the computer running the app is shown them,
+  // unless the person running it has chosen to share them (WB_SHARE_DEMO=1).
+  api.get('/demo-accounts', (req, res) => res.json(demoAccounts && (shareDemo || LOOPBACK.has(req.ip)) ? demoAccounts : []));
+  api.post('/auth/login', async (req, res) => { setSession(req, res, await auth.login(req.body ?? {}, req.ip)); res.json({ ok: true }); });
+  api.post('/auth/register', (req, res) => { setSession(req, res, auth.register(req.body ?? {}, req.ip)); res.status(201).json({ ok: true }); });
   api.post('/auth/logout', (req, res) => { auth.logout(req.token); res.clearCookie(COOKIE, { path: '/' }); res.json({ ok: true }); });
-  api.post('/auth/password', signedIn, (req, res) => { setSession(res, auth.changePassword(req.user, req.body)); res.json({ ok: true }); });
+  api.post('/auth/password', signedIn, (req, res) => { setSession(req, res, auth.changePassword(req.user, req.body)); res.json({ ok: true }); });
 
   /* ---------- live updates ---------- */
   // The backup for networks that hold back the event stream: pages ask this now and then, and it says nothing but a number.
   api.get('/version', signedIn, (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ v: changeCount }); });
   api.get('/events', signedIn, (req, res) => {
-    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive' });
+    res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', Connection: 'keep-alive' });
     res.flushHeaders();
     res.write('retry: 3000\n\n');
     const client = { res, user: req.user, customer: req.user.role === 'customer' ? svc.customerOfUser(req.user.id) : null };
@@ -136,6 +152,7 @@ export function createApp(db, { demoAccounts = null, secureCookies = false } = {
   api.post('/addresses/:id/verify', staff, (req, res) => res.json(svc.verifyAddress(req.user, req.params.id, req.body)));
   api.get('/customers', staff, (req, res) => res.json(svc.listCustomers(req.user, req.query)));
   api.post('/customers', staff, (req, res) => res.status(201).json(svc.createCustomer(req.user, req.body)));
+  api.patch('/customers/:id/login', manager, (req, res) => res.json(auth.updateCustomerLogin(req.user, req.params.id, req.body)));
 
   /* ---------- orders ---------- */
   api.get('/orders', signedIn, (req, res) => res.json(svc.listOrders(req.user, req.query)));

@@ -31,7 +31,7 @@ if ((isEmpty || outdated) && !production) {
   db.prepare("INSERT INTO users (username, password_hash, full_name, phone, role, created_at) VALUES ('manager', ?, 'Station manager', '', 'manager', ?)").run(hashPassword(password), new Date().toISOString());
 }
 
-const { app } = createApp(db, { demoAccounts: production ? null : DEMO_ACCOUNTS, secureCookies: production });
+const { app } = createApp(db, { demoAccounts: production ? null : DEMO_ACCOUNTS, shareDemo: process.env.WB_SHARE_DEMO === '1', secureCookies: production });
 // behind a proxy or tunnel, so that sign-in limits count each person and not the proxy
 app.set('trust proxy', production ? 1 : 'loopback');
 

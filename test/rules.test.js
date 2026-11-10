@@ -518,6 +518,72 @@ test('passwords are never stored or returned in the open, and logins slow down a
   assert.equal((await anon.post('/auth/login', { username: 'desk', password: PASSWORD })).status, 429);
 });
 
+test('a flood of made-up usernames from one connection is cut off, and so is guessing at one account', async () => {
+  const anon = client();
+  let last;
+  for (let i = 0; i < 41; i += 1) last = await anon.post('/auth/login', { username: `nobody${i}`, password: 'wrong' });
+  assert.equal(last.status, 429);
+  assert.equal((await anon.post('/auth/login', { username: 'boss', password: PASSWORD })).status, 429);
+});
+
+test('a password set by the manager must be replaced before it opens anything', async () => {
+  const boss = await as('boss');
+  const made = await boss.post('/team', { role: 'dispatcher', username: 'newdesk', full_name: 'New Desk', phone: '0917 555 4444', password: 'starting-pass-1' });
+  assert.equal(made.status, 201);
+  const desk = client();
+  assert.equal((await desk.post('/auth/login', { username: 'newdesk', password: 'starting-pass-1' })).status, 200);
+  assert.equal((await desk.get('/me')).data.user.must_change, true);
+  assert.equal((await desk.get('/customers')).status, 403);
+  assert.equal((await desk.post('/auth/password', { current: 'starting-pass-1', next: 'starting-pass-1' })).status, 400);
+  assert.equal((await desk.post('/auth/password', { current: 'starting-pass-1', next: 'my-own-pass-22' })).status, 200);
+  assert.equal((await desk.get('/me')).data.user.must_change, false);
+  assert.equal((await desk.get('/customers')).status, 200);
+});
+
+test('the manager, and only the manager, can reset or switch off a customer login', async () => {
+  const boss = await as('boss');
+  const desk = await as('desk');
+  const ana = await as('ana');
+  assert.equal((await desk.patch(`/customers/${ids.customer}/login`, { password: 'reset-pass-123' })).status, 403);
+  assert.equal((await ana.patch(`/customers/${ids.customer2}/login`, { active: false })).status, 403);
+
+  assert.equal((await boss.patch(`/customers/${ids.customer}/login`, { password: 'reset-pass-123' })).status, 200);
+  assert.equal((await ana.get('/orders')).status, 401); // the old session is gone
+  const again = client();
+  assert.equal((await again.post('/auth/login', { username: 'ana', password: PASSWORD })).status, 401);
+  assert.equal((await again.post('/auth/login', { username: 'ana', password: 'reset-pass-123' })).status, 200);
+  assert.equal((await again.get('/orders')).status, 403); // until Ana picks her own
+
+  const off = await boss.patch(`/customers/${ids.customer2}/login`, { active: false });
+  assert.equal(off.data.login_active, false);
+  assert.equal((await client().post('/auth/login', { username: 'ben', password: PASSWORD })).status, 401);
+});
+
+test('demo sign-in details are kept from other devices, answers are not cached, and HTTPS marks the cookie', async () => {
+  const demo = [{ role: 'Manager', name: 'M', username: 'boss', password: PASSWORD }];
+  const start = async (opts) => {
+    const { app } = createApp(db, opts);
+    app.set('trust proxy', 'loopback');
+    const s = await new Promise((resolve) => { const x = app.listen(0, () => resolve(x)); });
+    return { s, url: `http://127.0.0.1:${s.address().port}/api` };
+  };
+  const stop = (s) => { s.closeAllConnections?.(); return new Promise((resolve) => s.close(resolve)); };
+  const remote = { 'X-Forwarded-For': '203.0.113.9', 'X-Forwarded-Proto': 'https' };
+
+  const a = await start({ demoAccounts: demo });
+  const local = await fetch(`${a.url}/demo-accounts`);
+  assert.equal((await local.json()).length, 1);
+  assert.equal(local.headers.get('cache-control'), 'no-store');
+  assert.equal((await (await fetch(`${a.url}/demo-accounts`, { headers: remote })).json()).length, 0);
+  const viaHttps = await fetch(`${a.url}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...remote }, body: JSON.stringify({ username: 'boss', password: PASSWORD }) });
+  assert.match(viaHttps.headers.get('set-cookie'), /; Secure/);
+  await stop(a.s);
+
+  const b = await start({ demoAccounts: demo, shareDemo: true });
+  assert.equal((await (await fetch(`${b.url}/demo-accounts`, { headers: remote })).json()).length, 1);
+  await stop(b.s);
+});
+
 test('pages send the Referer that OpenStreetMap requires for map tiles, and allow its images', async () => {
   const res = await fetch(`${base}/`);
   assert.equal(res.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
