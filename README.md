@@ -143,6 +143,61 @@ node scripts/build-geo.mjs
 
 Map data © OpenStreetMap contributors, under the [Open Database License](https://www.openstreetmap.org/copyright).
 
+## Summary for the defense: strengths and weaknesses
+
+This section was written after reading all the code. The numbers are for the current version. The technical limits are listed in more detail under [Known limits](#known-limits); this section is the short version for the panel.
+
+### What it is, in short
+
+- A web system for one refilling station, AQUA GAB, with three roles: **Customer** (orders, tracks, gets a receipt), **Driver** (a stop list in driving order, with the landmark, a map and a phone button) and **Admin** (confirms orders, checks addresses, sends out drivers, watches gallon stock, reads reports).
+- About 8,200 lines in total: the server about 2,600, the screens about 3,600, the styles about 1,100 and the tests about 780. It has 58 API routes, 52 automated tests (all pass) and four dependencies (Express, Leaflet and two fonts). There is no build step and no framework.
+- Every problem named in the study has a feature that answers it (see [How it answers the proposal](#how-it-answers-the-proposal)).
+
+### Strengths
+
+1. **Every problem and objective in the proposal is covered by something that works.** Wrong gallon type, unverified addresses, trial-and-error navigation, no monitoring and hand-counted gallons each have a matching feature, and each was seen working in the browser.
+2. **The rules are enforced by the server, so the screen cannot bypass them.** An unverified address cannot be confirmed, a driver must tick that the gallon types match, an off-duty driver cannot be assigned, a driver with an open trip cannot be taken off duty that day, and a double tap cannot create two orders. All of these are covered by tests.
+3. **The gallons are accounted for.** Every container move is written to a ledger (station, delivery, customer and back). The driver counts what came back at the end of a trip, and any difference is logged and sent to the admin as a problem.
+4. **Security is stronger than a typical class project.** Passwords are salted scrypt hashes, sign-in attempts are rate limited, sessions use HttpOnly cookies, there is a content-security policy and a cross-site request check, and every route checks the user's role and ownership.
+5. **It follows the related study.** Dispatch uses a minimum batch size plus a send-by deadline, as in Aram (2024). The logic is in [server/dispatch.js](server/dispatch.js) and is tested on its own.
+6. **It is built for the real barangay.** Real streets, a boundary that the app enforces on every map and address, four delivery areas, and AQUA GAB's own price list.
+7. **Easy for non-technical people.** Phone-first customer and driver screens, a one-tap repeat order, a to-do list for the admin, plain wording, and one consistent look across all three roles.
+8. **Simple to run and to present.** One command to start, no database server to install (SQLite is a single file), and `npm run seed` resets it to an empty station in seconds.
+
+### Weaknesses and limits, and what to say about them
+
+| Limit | Why it matters | What to say, or the next step |
+| --- | --- | --- |
+| **No notifications.** Customers see status only when they open the page. | A customer is not told when the driver is on the way. | Status updates live on screen. SMS or push is the first future addition. |
+| **No online payment.** Payment is recorded as cash, or as a GCash reference the driver types in. | Money is not checked automatically. | Matches how the station is paid today. A payment service is future work. |
+| **Customers see status, not a moving truck.** | No live map for the customer. | Customers see the status and how many stops are before theirs. The driver has a guide map. |
+| **Not proven with real use.** All customers, drivers and orders are demo data. | No real customer has used it. | Prices and the station are real; delivery windows and dispatch thresholds are assumptions to confirm with AQUA GAB. A pilot is the next step. |
+| **One server, one database file, one admin.** | If the computer fails, the system is down. There is no automatic backup. | Fine for one station. A backup schedule and hosting are needed before real use. |
+| **Sign-in limits and live updates live in memory.** | They reset when the server restarts and would not work across several servers. | Acceptable for one station. |
+| **Uses Node's built-in SQLite, which is still marked experimental.** | Needs Node 22.13 or newer, and prints a warning on start. | Chosen to avoid installing a database server. Moving to a full database is possible later. |
+| **Maps need internet**, and the free OpenStreetMap server is meant for demos. "Use my location" needs HTTPS or localhost. | Maps are blank without a connection. | Pins still show on a blank background. A real deployment needs a paid or self-hosted map provider. |
+| **Testing is partial.** The 52 tests cover the rules through the API. There are no automated tests of the screens, no test on real phones, no load test and no continuous integration. | Screen bugs would be found by people, not by tests. | The screens were checked by hand in the browser at laptop and phone sizes. |
+| **The code has rough edges.** All business rules sit in one 1,238-line file (`server/services.js`), the time zone (UTC+8) is built in, the app is English only, and some older styles remain in `app.css`. | Harder to maintain and to adapt to another place. | Works for this station. Splitting the file is a cleanup, not a fix. |
+| **Receipts are delivery records**, not BIR official receipts. | Not usable for tax. | Stated on the receipt. |
+
+### Questions the panel is likely to ask
+
+- **"Is it tested with real customers?"** No. The data is demo data, and the logic is tested with 52 automated tests. A pilot at AQUA GAB is the next step.
+- **"What if a driver goes to the wrong address or delivers the wrong gallon?"** The driver must tick that the gallon types match before saving, a failed "could not find it" sends the address back to the admin, and customers can report a wrong type, which is counted in the reports.
+- **"How do you know the gallon counts are right?"** Every move is in the ledger, and the end-of-trip count is compared with what the ledger expects. Differences are logged and shown to the admin.
+- **"What if the internet goes down?"** The app itself runs on a local network. Only the map pictures need internet, and pins still show.
+- **"Is it secure?"** Passwords are hashed, sign-in is rate limited, sessions are HttpOnly cookies, and every route checks the role. It has not had an outside security review.
+- **"What would you add next?"** SMS notifications, online payment (GCash), a live truck map for customers, automatic backups and a pilot with real customers.
+
+### Before the defense
+
+1. Stop the app, run `npm run seed`, then start it with `npm start`. The data starts empty, which is the intended "brand-new website".
+2. Check the internet connection (the maps need it).
+3. Make sure a driver is on duty on the day you present. The weekly pattern has nobody on Sunday, so on a Sunday, mark one driver On for that date under Settings, Driver schedule.
+4. Rehearse the flow: customer orders, admin confirms, admin assigns a driver, driver delivers, then the reports.
+5. Copy the `data/` folder as a backup if you have created data you want to keep.
+6. Change or hide the shared demo password if the repository is public.
+
 ## How it is built
 
 - **Server:** Node.js and Express. [server/services.js](server/services.js) holds the business rules, and [server/app.js](server/app.js) decides who may call what.
