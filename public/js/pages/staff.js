@@ -293,15 +293,18 @@ const decisionWords = (b, rules) => {
 };
 
 // The driver most likely to be right comes selected: on duty, free, and with room for this group.
-const bestDriver = (data, gallons) => data.drivers.find((d) => d.on_shift && !d.is_out && d.capacity_gallons >= gallons && !data.runs.some((r) => r.status === 'planned' && r.driver_id === d.id))
-  ?? data.drivers.find((d) => d.on_shift && !d.is_out && d.capacity_gallons >= gallons)
-  ?? data.drivers.find((d) => d.on_shift && d.capacity_gallons >= gallons) ?? data.drivers[0];
+// Only a driver on duty that day can be sent out, so the others are shown but cannot be picked.
+const onDuty = (d, day) => d.shift_days.includes(day);
+const tripDay = (b, data) => (b.delivery_date < data.today ? data.today : b.delivery_date);
+const bestDriver = (data, gallons, day) => data.drivers.find((d) => onDuty(d, day) && !d.is_out && d.capacity_gallons >= gallons && !data.runs.some((r) => r.status === 'planned' && r.driver_id === d.id))
+  ?? data.drivers.find((d) => onDuty(d, day) && !d.is_out && d.capacity_gallons >= gallons)
+  ?? data.drivers.find((d) => onDuty(d, day) && d.capacity_gallons >= gallons) ?? data.drivers.find((d) => onDuty(d, day));
 
-const driverOptions = (data, gallons) => {
-  const best = bestDriver(data, gallons);
+const driverOptions = (data, gallons, day) => {
+  const best = bestDriver(data, gallons, day);
   const planned = data.runs.filter((r) => r.status === 'planned');
   return html`
-    <optgroup label="New trip with">${data.drivers.map((d) => html`<option value="d:${d.id}" ${d.id === best?.id ? 'selected' : ''}>${d.full_name}, holds ${d.capacity_gallons}${d.on_shift ? '' : ', off duty'}${d.is_out ? ', out now' : ''}</option>`)}</optgroup>
+    <optgroup label="New trip with">${data.drivers.map((d) => html`<option value="d:${d.id}" ${d.id === best?.id ? 'selected' : ''} ${onDuty(d, day) ? '' : 'disabled'}>${d.full_name}, holds ${d.capacity_gallons}${onDuty(d, day) ? '' : ', off duty that day'}${d.is_out ? ', out now' : ''}</option>`)}</optgroup>
     ${planned.length ? html`<optgroup label="Add to a trip being loaded">${planned.map((r) => html`<option value="r:${r.id}">${r.driver_name}, ${r.units} of ${r.capacity_gallons} used</option>`)}</optgroup>` : ''}`;
 };
 
@@ -318,8 +321,10 @@ const groupCard = (b, data, primary) => {
       ${lines(o, { size: 18 })}
     </label>`)}</div>
     <div class="batch-foot">
-      <select class="input" name="target" aria-label="Send with" required>${driverOptions(data, b.gallons)}</select>
-      <button class="btn ${primary ? 'primary' : ''}">${SEND_NOW.includes(b.decision) ? 'Assign' : 'Send anyway'}</button>
+      ${data.drivers.some((d) => onDuty(d, tripDay(b, data))) || data.runs.some((r) => r.status === 'planned')
+    ? html`<select class="input" name="target" aria-label="Send with" required>${driverOptions(data, b.gallons, tripDay(b, data))}</select>
+      <button class="btn ${primary ? 'primary' : ''}">${SEND_NOW.includes(b.decision) ? 'Assign' : 'Send anyway'}</button>`
+    : html`<p class="note warn grow">No driver is on duty ${dayLabel(tripDay(b, data)).toLowerCase()}. <a class="link" href="#/schedule">Open the schedule</a> and mark one On.</p>`}
       ${b.orders.length > 1 ? html`<button class="text-btn small batch-choose" type="button" data-act="batchChoose">Leave an order out</button>` : ''}
     </div>
     <p class="form-error" role="alert"></p>
@@ -600,8 +605,24 @@ export const schedulePage = {
             return html`<td><button class="shift ${on ? 'on' : ''}" ${editable ? '' : 'disabled'} data-act="toggleShift" data-driver="${dr.id}" data-date="${d}" data-on="${on ? '1' : ''}" aria-pressed="${String(on)}" aria-label="${dr.full_name}, ${d}, ${on ? 'on duty' : 'off'}">${on ? 'On' : 'Off'}${stops ? html`<small>${plural(stops, 'stop')}</small>` : ''}</button></td>`;
           })}
         </tr>`)}</tbody>
-      </table></div></section>`;
+      </table></div></section>
+      ${editable ? html`<section class="panel">
+        <header><h2>Every week</h2></header>
+        <p class="muted">Set the days each driver works once. It repeats every week, so there is nothing to renew. To change a single date, tap it in the table above.</p>
+        <div class="week-rows">${drivers.map((dr) => html`<div class="week-row">
+          <span class="identity">${dr.full_name}<span class="sub-line">${dr.weekdays.length ? dr.weekdays.map((n) => WEEKDAYS[n][1]).join(', ') : 'No fixed days'}</span></span>
+          <div class="wk" role="group" aria-label="${dr.full_name}, days worked every week">${WEEKDAYS.map(([short, full], n) => html`<button class="wk-day ${dr.weekdays.includes(n) ? 'on' : ''}" type="button" data-act="toggleWeekday" data-driver="${dr.id}" data-day="${n}" aria-pressed="${String(dr.weekdays.includes(n))}" aria-label="${full}">${short}</button>`)}</div>
+        </div>`)}</div>
+      </section>` : ''}`;
   },
+};
+const WEEKDAYS = [['Mo', 'Monday'], ['Tu', 'Tuesday'], ['We', 'Wednesday'], ['Th', 'Thursday'], ['Fr', 'Friday'], ['Sa', 'Saturday'], ['Su', 'Sunday']];
+actions.toggleWeekday = async (el, ctx) => {
+  const dr = ctx.data.drivers.find((d) => d.id === Number(el.dataset.driver));
+  const day = Number(el.dataset.day);
+  const days = dr.weekdays.includes(day) ? dr.weekdays.filter((d) => d !== day) : [...dr.weekdays, day];
+  await post('/schedule/weekdays', { driver_id: dr.id, days });
+  ctx.refresh();
 };
 actions.weekShift = (el, ctx) => { weekStart = el.dataset.to; ctx.refresh(); };
 actions.toggleShift = async (el, ctx) => { await post('/schedule', { driver_id: Number(el.dataset.driver), date: el.dataset.date, on: !el.dataset.on }); ctx.refresh(); };

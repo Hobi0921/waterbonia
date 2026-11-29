@@ -13,10 +13,11 @@ import { setNow, now, localDate, localMinutes, localToDate, addDays, iso } from 
 // The starting password of every account made here. Never created when NODE_ENV=production.
 export const DEMO_PASSWORD = 'waterbonia-demo';
 
+// [username, name, phone, vehicle, capacity, weekdays on duty every week: Monday = 0 ... Sunday = 6]. Nobody works Sunday.
 const DRIVER_ROWS = [
-  ['ryan', 'Ryan Gabriel Laxamana', '0917 555 0303', 'Tricycle with sidecar', 20],
-  ['nathan', 'Nathan Daniel Perez', '0917 555 0304', 'Multicab van', 40],
-  ['kasther', 'Kasther Troi Segarra', '0917 555 0305', 'Tricycle with sidecar', 20],
+  ['ryan', 'Ryan Gabriel Laxamana', '0917 555 0303', 'Tricycle with sidecar', 20, [0, 1]], // Monday, Tuesday
+  ['nathan', 'Nathan Daniel Perez', '0917 555 0304', 'Multicab van', 40, [2, 3]], // Wednesday, Thursday
+  ['kasther', 'Kasther Troi Segarra', '0917 555 0305', 'Tricycle with sidecar', 20, [4, 5]], // Friday, Saturday
 ];
 // what the station holds on the first day: [item, filled, empties]
 const OPENING_STOCK = [['ROUND', 90, 30], ['SLIM', 80, 30], ['DISP', 12, 0], ['CAP_ROUND', 1500, 0], ['CAP_BIG', 1500, 0], ['CAP_INNER', 200, 0], ['CAP_SMALL', 200, 0], ['SEAL', 2400, 0], ['FAUCET', 30, 0]];
@@ -341,15 +342,15 @@ export function seedDemo(db) {
 export function seedFresh(db) {
   seedBase(db);
   const svc = createServices(db);
-  const today = localDate(now());
   const hash = hashPassword(DEMO_PASSWORD);
   const addUser = (username, fullName, phone, role) => Number(db.prepare('INSERT INTO users (username, password_hash, full_name, phone, role, created_at) VALUES (?,?,?,?,?,?)').run(username, hash, fullName, phone, role, iso()).lastInsertRowid);
 
   const manager = { id: addUser('manager', 'Admin', '0917 555 0301', 'manager'), role: 'manager' };
-  const drivers = DRIVER_ROWS.map(([username, name, phone, vehicle, capacity]) => {
+  DRIVER_ROWS.forEach(([username, name, phone, vehicle, capacity, weekdays]) => {
     const id = addUser(username, name, phone, 'driver');
     db.prepare('INSERT INTO driver_profiles (user_id, vehicle, capacity_gallons) VALUES (?,?,?)').run(id, vehicle, capacity);
-    return id;
+    // the weekly pattern repeats for ever, so there is nothing to renew later
+    for (const day of weekdays) db.prepare('INSERT INTO driver_weekdays (driver_id, weekday) VALUES (?,?)').run(id, day);
   });
 
   const c = CUSTOMERS[0]; // the customer login: Christien, with a home and a shop address
@@ -371,8 +372,6 @@ export function seedFresh(db) {
     svc.move(item.id, null, 'customer', 60, 'opening_count', { note: 'Opening count', actorId: manager.id });
   }
 
-  // shifts: every driver is on duty for the next 30 days, so the admin can send out a trip on any day
-  for (let d = 0; d < 30; d += 1) for (const id of drivers) svc.setShift(manager, { driver_id: id, date: addDays(today, d), on: true });
 }
 
 // Builds in a temporary file and swaps it in at the end, so a failure can never leave a half-seeded database.

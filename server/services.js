@@ -664,11 +664,15 @@ export function createServices(db, notify = () => {}) {
   function createRun(actor, body) {
     if (!isStaff(actor)) throw forbidden();
     const driverId = int(Number(body.driver_id), 'Driver', { min: 1 });
-    const driver = q("SELECT id FROM users WHERE id = ? AND role = 'driver' AND active = 1").get(driverId);
+    const driver = q("SELECT id, full_name FROM users WHERE id = ? AND role = 'driver' AND active = 1").get(driverId);
     if (!driver) throw bad('Choose an active driver.');
     const orders = readOrderIds(body.order_ids);
     const date = orders[0].delivery_date < localDate() ? localDate() : orders[0].delivery_date;
     if (orders.some((o) => o.delivery_date !== orders[0].delivery_date)) throw bad('A trip can only hold orders for one delivery date.');
+    // only a driver on duty that day can be sent out (the admin sets this under Settings, Driver schedule)
+    if (!isOnDuty(driverId, date)) {
+      throw conflict('driver_off_duty', `${driver.full_name} is off duty on that day. Mark them On in Settings, Driver schedule, or choose another driver.`);
+    }
     checkCapacity(driverId, orders.reduce((n, o) => n + o.units, 0));
     const runId = tx(db, () => {
       const { lastInsertRowid } = q('INSERT INTO runs (driver_id, run_date, created_by, created_at) VALUES (?,?,?,?)').run(driverId, date, actor.id, iso());
@@ -910,18 +914,41 @@ export function createServices(db, notify = () => {}) {
     const runIds = q(`SELECT id FROM runs WHERE status IN ('planned','out') OR (status = 'closed' AND date(closed_at, '+8 hours') = ?) ORDER BY status = 'out' DESC, status = 'planned' DESC, id`).all(today).map((r) => r.id);
     const runs = runIds.map(runDetail);
     const drivers = q(`SELECT u.id, u.full_name, u.phone, p.vehicle, p.capacity_gallons,
-        EXISTS (SELECT 1 FROM driver_shifts sh WHERE sh.driver_id = u.id AND sh.shift_date = ?) AS on_shift,
         EXISTS (SELECT 1 FROM runs r WHERE r.driver_id = u.id AND r.status = 'out') AS is_out
-      FROM users u JOIN driver_profiles p ON p.user_id = u.id WHERE u.role = 'driver' AND u.active = 1 ORDER BY on_shift DESC, u.full_name`).all(today);
-    return { batches, runs, drivers: drivers.map((d) => ({ ...d, on_shift: !!d.on_shift, is_out: !!d.is_out })), rules, today, minutes };
+      FROM users u JOIN driver_profiles p ON p.user_id = u.id WHERE u.role = 'driver' AND u.active = 1`).all();
+    // the days each driver is on duty, today and the week ahead, so a trip for a later day is checked against its own day
+    const duty = dutyDates(today, addDays(today, 7));
+    return {
+      batches, runs, rules, today, minutes,
+      drivers: drivers
+        .map((d) => ({ ...d, is_out: !!d.is_out, shift_days: [...(duty.get(d.id) ?? [])].sort(), on_shift: duty.get(d.id)?.has(today) ?? false }))
+        .sort((a, b) => Number(b.on_shift) - Number(a.on_shift) || a.full_name.localeCompare(b.full_name)),
+    };
   }
 
   /* ---------- schedule ---------- */
 
+  // A driver is on duty on a date when it is one of their weekly days (unless that one date was switched off),
+  // or when that one date was switched on. Returns driver id -> the set of dates, for the dates from..to.
+  function dutyDates(from, to) {
+    const dates = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
+    const off = new Set(q('SELECT driver_id, off_date FROM driver_days_off WHERE off_date >= ? AND off_date <= ?').all(from, to).map((r) => `${r.driver_id}|${r.off_date}`));
+    const duty = new Map();
+    const add = (id, day) => { if (!duty.has(id)) duty.set(id, new Set()); duty.get(id).add(day); };
+    for (const w of q('SELECT driver_id, weekday FROM driver_weekdays').all()) {
+      for (const day of dates) if (weekdayOf(day) === w.weekday && !off.has(`${w.driver_id}|${day}`)) add(w.driver_id, day);
+    }
+    for (const e of q('SELECT driver_id, shift_date FROM driver_shifts WHERE shift_date >= ? AND shift_date <= ?').all(from, to)) add(e.driver_id, e.shift_date);
+    return duty;
+  }
+  const isOnDuty = (driverId, date) => dutyDates(date, date).get(driverId)?.has(date) ?? false;
+
   function schedule(actor, { start } = {}) {
     const from = start ? dateStr(start, 'Start date') : mondayOf(localDate());
     const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
-    const shifts = q('SELECT driver_id, shift_date FROM driver_shifts WHERE shift_date >= ? AND shift_date <= ?').all(days[0], days[6]);
+    const duty = dutyDates(days[0], days[6]);
+    const weekly = q('SELECT driver_id, weekday FROM driver_weekdays ORDER BY weekday').all();
     let drivers = q(`SELECT u.id, u.full_name, p.vehicle, p.capacity_gallons FROM users u JOIN driver_profiles p ON p.user_id = u.id WHERE u.role = 'driver' AND u.active = 1 ORDER BY u.full_name`).all();
     if (actor.role === 'driver') drivers = drivers.filter((d) => d.id === actor.id);
     else if (!isStaff(actor)) throw forbidden();
@@ -931,7 +958,8 @@ export function createServices(db, notify = () => {}) {
       days, today: localDate(),
       drivers: drivers.map((d) => ({
         ...d,
-        shifts: days.filter((day) => shifts.some((s) => s.driver_id === d.id && s.shift_date === day)),
+        shifts: days.filter((day) => duty.get(d.id)?.has(day)),
+        weekdays: weekly.filter((w) => w.driver_id === d.id).map((w) => w.weekday),
         stops: Object.fromEntries(runs.filter((r) => r.driver_id === d.id).map((r) => [r.run_date, r.stops])),
       })),
     };
@@ -942,8 +970,38 @@ export function createServices(db, notify = () => {}) {
     const driverId = int(Number(body.driver_id), 'Driver', { min: 1 });
     if (!q("SELECT id FROM users WHERE id = ? AND role = 'driver'").get(driverId)) throw notFound('Driver');
     const date = dateStr(body.date, 'Date');
-    if (body.on) q('INSERT OR IGNORE INTO driver_shifts (driver_id, shift_date) VALUES (?,?)').run(driverId, date);
-    else q('DELETE FROM driver_shifts WHERE driver_id = ? AND shift_date = ?').run(driverId, date);
+    // this changes one date only; the driver's weekly days stay as they are
+    const weekly = !!q('SELECT 1 FROM driver_weekdays WHERE driver_id = ? AND weekday = ?').get(driverId, weekdayOf(date));
+    if (body.on) {
+      q('DELETE FROM driver_days_off WHERE driver_id = ? AND off_date = ?').run(driverId, date);
+      if (!weekly) q('INSERT OR IGNORE INTO driver_shifts (driver_id, shift_date) VALUES (?,?)').run(driverId, date);
+    } else {
+      // a driver with an open trip that day cannot be taken off duty, or the trip would be stranded
+      if (q("SELECT 1 FROM runs WHERE driver_id = ? AND run_date = ? AND status IN ('planned','out')").get(driverId, date)) {
+        throw conflict('driver_has_trip', 'This driver has a trip on that day. Finish or cancel it first.');
+      }
+      q('DELETE FROM driver_shifts WHERE driver_id = ? AND shift_date = ?').run(driverId, date);
+      if (weekly) q('INSERT OR IGNORE INTO driver_days_off (driver_id, off_date) VALUES (?,?)').run(driverId, date);
+    }
+    notify({ staff: true, driverId });
+    return { ok: true };
+  }
+
+  // The days a driver works every week, repeating for ever. Monday is 0 and Sunday is 6.
+  function setWeekdays(actor, body) {
+    if (!isStaff(actor)) throw forbidden();
+    const driverId = int(Number(body.driver_id), 'Driver', { min: 1 });
+    if (!q("SELECT id FROM users WHERE id = ? AND role = 'driver'").get(driverId)) throw notFound('Driver');
+    if (!Array.isArray(body.days)) throw bad('Choose the days of the week.');
+    const days = [...new Set(body.days.map((d) => int(Number(d), 'Day', { min: 0, max: 6 })))];
+    tx(db, () => {
+      q('DELETE FROM driver_weekdays WHERE driver_id = ?').run(driverId);
+      for (const d of days) q('INSERT INTO driver_weekdays (driver_id, weekday) VALUES (?,?)').run(driverId, d);
+      // a trip already planned must still fall on a day the driver is on duty, or the change is refused
+      for (const { run_date: date } of q("SELECT DISTINCT run_date FROM runs WHERE driver_id = ? AND status IN ('planned','out') AND run_date >= ?").all(driverId, localDate())) {
+        if (!isOnDuty(driverId, date)) throw conflict('driver_has_trip', `This driver has a trip on ${date}, which would no longer be a duty day. Finish or cancel it first.`);
+      }
+    });
     notify({ staff: true, driverId });
     return { ok: true };
   }
@@ -1158,7 +1216,7 @@ export function createServices(db, notify = () => {}) {
     createOrder, listOrders, orderDetail, orderById, confirmOrder, cancelOrder, requeueOrder, recordPayment,
     reportIssue, listIssues, resolveIssue,
     createRun, addToRun, removeFromRun, setSequence, departRun, cancelRun, deliverOrder, failOrder, closeRun, myRuns, runDetail, loadRun, assertCanRun, dispatchBoard,
-    schedule, setShift, counts, overview, reports, exportRows, catalog, priceList, updateItem, updateSettings,
+    schedule, setShift, setWeekdays, counts, overview, reports, exportRows, catalog, priceList, updateItem, updateSettings,
   };
 }
 
@@ -1169,6 +1227,10 @@ const ISSUE_WORDS = {
   wrong_address: 'Wrong address', cannot_find: 'Could not find the address', customer_unavailable: 'Customer not available',
   customer_refused: 'Customer refused', vehicle_problem: 'Vehicle problem', other: 'Other',
 };
+// Monday is 0 and Sunday is 6
+function weekdayOf(dateString) {
+  return (new Date(`${dateString}T00:00:00Z`).getUTCDay() + 6) % 7;
+}
 function mondayOf(dateString) {
   const d = new Date(`${dateString}T00:00:00Z`);
   const shift = (d.getUTCDay() + 6) % 7;

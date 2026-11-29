@@ -28,10 +28,22 @@ CREATE TABLE IF NOT EXISTS driver_profiles (
   vehicle TEXT NOT NULL,
   capacity_gallons INTEGER NOT NULL CHECK (capacity_gallons > 0)
 );
+-- the days a driver is on duty every week (Monday = 0 ... Sunday = 6), repeating for ever
+CREATE TABLE IF NOT EXISTS driver_weekdays (
+  driver_id INTEGER NOT NULL REFERENCES users(id),
+  weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+  PRIMARY KEY (driver_id, weekday)
+);
+-- one-date changes: an extra day on duty (driver_shifts), or a day off in a driver's week (driver_days_off)
 CREATE TABLE IF NOT EXISTS driver_shifts (
   driver_id INTEGER NOT NULL REFERENCES users(id),
   shift_date TEXT NOT NULL,
   PRIMARY KEY (driver_id, shift_date)
+);
+CREATE TABLE IF NOT EXISTS driver_days_off (
+  driver_id INTEGER NOT NULL REFERENCES users(id),
+  off_date TEXT NOT NULL,
+  PRIMARY KEY (driver_id, off_date)
 );
 
 CREATE TABLE IF NOT EXISTS customers (

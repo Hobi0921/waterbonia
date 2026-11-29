@@ -181,6 +181,7 @@ export function createApp(db, { secureCookies = false } = {}) {
   /* ---------- schedule ---------- */
   api.get('/schedule', only('driver', 'manager'), (req, res) => res.json(svc.schedule(req.user, req.query)));
   api.post('/schedule', staff, (req, res) => res.json(svc.setShift(req.user, req.body)));
+  api.post('/schedule/weekdays', staff, (req, res) => res.json(svc.setWeekdays(req.user, req.body)));
 
   /* ---------- inventory ---------- */
   api.get('/inventory', staff, (req, res) => res.json(svc.inventory()));

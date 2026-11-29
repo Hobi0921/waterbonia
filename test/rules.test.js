@@ -3,7 +3,10 @@ import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/app.js';
-import { seedBase, buildFreshDb } from '../server/seed.js';
+import { seedBase, seedFresh, buildFreshDb } from '../server/seed.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { hashPassword } from '../server/auth.js';
 import { suggestBatches, orderStops } from '../server/dispatch.js';
 import { AREA, findStreet, insideArea, zoneOf } from '../server/geo.js';
@@ -50,6 +53,9 @@ function freshDb() {
   const driver2 = user('drive2', 'driver');
   db.prepare('INSERT INTO driver_profiles (user_id, vehicle, capacity_gallons) VALUES (?,?,?)').run(driver, 'Tricycle', 10);
   db.prepare('INSERT INTO driver_profiles (user_id, vehicle, capacity_gallons) VALUES (?,?,?)').run(driver2, 'Van', 40);
+  // both drivers work every day of the week; a trip can only go to a driver on duty
+  const everyDay = db.prepare('INSERT INTO driver_weekdays (driver_id, weekday) VALUES (?,?)');
+  for (let d = 0; d <= 6; d += 1) for (const id of [driver, driver2]) everyDay.run(id, d);
   const custUser = user('ana', 'customer');
   const custUser2 = user('ben', 'customer');
   const insCust = db.prepare('INSERT INTO customers (user_id, name, phone, created_at) VALUES (?,?,?,?)');
@@ -666,11 +672,110 @@ test('a fresh station has its logins, stock and drivers on duty, and not one ord
     assert.deepEqual(f.prepare('SELECT username FROM users ORDER BY username').all().map((u) => u.username), ['christien', 'kasther', 'manager', 'nathan', 'ryan']);
     assert.equal(n('customers'), 1);
     assert.equal(f.prepare("SELECT COUNT(*) AS n FROM addresses WHERE status = 'verified'").get().n, 2);
-    assert.ok(n('driver_shifts') >= 3 * 30);
+    assert.equal(n('driver_weekdays'), 6); // each of the three drivers works two days a week
     // the only stock movements are the opening counts
     assert.equal(f.prepare("SELECT COUNT(*) AS n FROM stock_movements WHERE reason != 'opening_count' AND note != 'Opening count'").get().n, 0);
     f.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/* ---------- the driver schedule is enforced ---------- */
+test('a driver who is off duty that day cannot be sent out, and can once marked on', async () => {
+  const c = await ready();
+  const o = await confirmedOrder(c, [{ item_id: ids.items.ROUND, qty: 2 }]);
+  db.prepare('DELETE FROM driver_weekdays WHERE driver_id = ?').run(ids.driver);
+  const refused = await c.desk.post('/runs', { driver_id: ids.driver, order_ids: [o.id] });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.data.error, 'driver_off_duty');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM runs').get().n, 0);
+  assert.equal((await c.desk.post('/schedule', { driver_id: ids.driver, date: o.delivery_date, on: true })).status, 200);
+  assert.equal((await c.desk.post('/runs', { driver_id: ids.driver, order_ids: [o.id] })).status, 201);
+});
+
+test('a driver with an open trip that day cannot be taken off duty until it is cancelled', async () => {
+  const c = await ready();
+  const o = await confirmedOrder(c, [{ item_id: ids.items.ROUND, qty: 2 }]);
+  const run = (await c.desk.post('/runs', { driver_id: ids.driver, order_ids: [o.id] })).data;
+  const { run_date: day } = db.prepare('SELECT run_date FROM runs WHERE id = ?').get(run.id);
+  const blocked = await c.desk.post('/schedule', { driver_id: ids.driver, date: day, on: false });
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.data.error, 'driver_has_trip');
+  assert.equal((await c.desk.post(`/runs/${run.id}/cancel`)).status, 200);
+  assert.equal((await c.desk.post('/schedule', { driver_id: ids.driver, date: day, on: false })).status, 200);
+});
+
+test('the dispatch board lists the days each driver is on duty, so a later trip is checked against its own day', async () => {
+  const c = await ready();
+  const tomorrow = addDays(localDate(), 1);
+  await c.desk.post('/schedule', { driver_id: ids.driver, date: tomorrow, on: false });
+  const board = (await c.desk.get('/dispatch')).data;
+  const one = board.drivers.find((d) => d.id === ids.driver);
+  const two = board.drivers.find((d) => d.id === ids.driver2);
+  assert.ok(one.shift_days.includes(board.today));
+  assert.ok(!one.shift_days.includes(tomorrow));
+  assert.ok(two.shift_days.includes(tomorrow));
+});
+
+/* ---------- the weekly pattern: set once, repeats every week ---------- */
+const weekdayIndex = (d) => (new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7;
+// the Monday of a week some way ahead, so the test has nothing in it yet
+const mondayAhead = (weeks) => { const d = addDays(localDate(), weeks * 7); return addDays(d, -weekdayIndex(d)); };
+
+test('a weekly pattern repeats every week, and one date can be changed without touching the rest', async () => {
+  const c = await ready();
+  // Monday and Tuesday every week
+  assert.equal((await c.desk.post('/schedule/weekdays', { driver_id: ids.driver2, days: [0, 1] })).status, 200);
+  const first = mondayAhead(10);
+  const later = mondayAhead(30);
+  const week = async (start) => (await c.desk.get(`/schedule?start=${start}`)).data.drivers.find((d) => d.id === ids.driver2);
+  assert.deepEqual((await week(first)).shifts, [first, addDays(first, 1)]);
+  assert.deepEqual((await week(later)).shifts, [later, addDays(later, 1)]); // months on, no renewing
+  assert.deepEqual((await week(first)).weekdays, [0, 1]);
+
+  // that Monday only: off
+  await c.desk.post('/schedule', { driver_id: ids.driver2, date: first, on: false });
+  assert.deepEqual((await week(first)).shifts, [addDays(first, 1)]);
+  assert.deepEqual((await week(addDays(first, 7))).shifts, [addDays(first, 7), addDays(first, 8)]); // next Monday is untouched
+  // and back on again
+  await c.desk.post('/schedule', { driver_id: ids.driver2, date: first, on: true });
+  assert.deepEqual((await week(first)).shifts, [first, addDays(first, 1)]);
+
+  // an extra day, that Friday only
+  const friday = addDays(first, 4);
+  await c.desk.post('/schedule', { driver_id: ids.driver2, date: friday, on: true });
+  assert.deepEqual((await week(first)).shifts, [first, addDays(first, 1), friday]);
+  assert.deepEqual((await week(addDays(first, 7))).shifts, [addDays(first, 7), addDays(first, 8)]);
+});
+
+test('the weekly pattern decides who can be sent out, and a pattern that would strand a trip is refused', async () => {
+  const c = await ready();
+  const today0 = weekdayIndex(localDate());
+  const other = (today0 + 3) % 7;
+  // the driver works only a day that is not today: they cannot be sent out today
+  await c.desk.post('/schedule/weekdays', { driver_id: ids.driver, days: [other] });
+  const o = await confirmedOrder(c, [{ item_id: ids.items.ROUND, qty: 2 }]);
+  assert.equal((await c.desk.post('/runs', { driver_id: ids.driver, order_ids: [o.id] })).data.error, 'driver_off_duty');
+  // working today, they can; then today cannot be dropped from the pattern while the trip is open
+  await c.desk.post('/schedule/weekdays', { driver_id: ids.driver, days: [other, today0] });
+  assert.equal((await c.desk.post('/runs', { driver_id: ids.driver, order_ids: [o.id] })).status, 201);
+  const refused = await c.desk.post('/schedule/weekdays', { driver_id: ids.driver, days: [other] });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.data.error, 'driver_has_trip');
+  assert.deepEqual((await c.desk.get('/schedule')).data.drivers.find((d) => d.id === ids.driver).weekdays, [Math.min(other, today0), Math.max(other, today0)]);
+  // only the order desk can set it, and the days must be real
+  assert.equal((await (await as('drive')).post('/schedule/weekdays', { driver_id: ids.driver, days: [0] })).status, 403);
+  assert.equal((await c.desk.post('/schedule/weekdays', { driver_id: ids.driver, days: [7] })).status, 400);
+});
+
+test('a fresh station has the three drivers on their weekly days, and nobody on Sunday', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wb-week-'));
+  try {
+    const f = openDb(join(dir, 'w.db'));
+    seedFresh(f);
+    const days = Object.fromEntries(f.prepare('SELECT u.username, group_concat(w.weekday) AS d FROM driver_weekdays w JOIN users u ON u.id = w.driver_id GROUP BY u.username').all().map((r) => [r.username, r.d.split(',').map(Number).sort()]));
+    assert.deepEqual(days, { ryan: [0, 1], nathan: [2, 3], kasther: [4, 5] });
+    f.close();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

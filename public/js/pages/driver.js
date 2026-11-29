@@ -10,13 +10,22 @@ let reordering = false;
 
 export const myRunPage = {
   title: () => 'My stops',
-  load: () => api('/my-runs'),
+  async load() {
+    const runs = await api('/my-runs');
+    // with nothing to show, say whether that is because the driver is off duty today
+    if (!runs.length) {
+      const week = await api('/schedule').catch(() => null);
+      runs.offDuty = !!week && !week.drivers[0]?.shifts.includes(week.today);
+    }
+    return runs;
+  },
   view(runs) {
     const out = runs.find((r) => r.status === 'out');
     const planned = runs.filter((r) => r.status === 'planned');
     const closed = runs.filter((r) => r.status === 'closed');
     if (out) return out.remaining ? onTheRoad(out) : countBack(out);
     if (planned.length) return loading(planned[0], planned.length - 1);
+    if (runs.offDuty && !closed.length) return html`${titleRow('My stops', 'You are off duty today.')}${emptyBox('The station has not scheduled you today, so no stops will come. If this is wrong, call the station.')}`;
     return html`${titleRow('My stops', closed.length ? `${plural(closed.length, 'trip')} finished today.` : 'No stops yet.')}
       ${closed.length ? html`<div class="stack-s">${closed.map(finishedRun)}</div>` : emptyBox('The station will send your stops here. This screen updates by itself.')}`;
   },

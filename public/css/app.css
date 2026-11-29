@@ -867,3 +867,14 @@ dialog::backdrop { background: rgba(12, 42, 102, 0.5); }
 .seg label:has(input:disabled) { cursor: not-allowed; }
 .time-note { margin: 0; font-size: var(--fs-small); color: var(--muted); }
 .time-note .text-btn { font-size: inherit; text-underline-offset: 3px; }
+
+/* the weekly pattern: tap the days a driver works every week */
+.week-rows { display: grid; margin-top: 12px; }
+.week-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 12px 0; }
+.week-row + .week-row { border-top: 1px solid var(--rule); }
+.wk { display: flex; gap: 6px; }
+.wk-day { width: 44px; height: 44px; border: 1px solid var(--control); border-radius: 10px; background: #fff; color: var(--muted); font-weight: 600; cursor: pointer; transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease; }
+.wk-day:hover:not(.on) { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
+.wk-day.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.wk-day[aria-busy="true"] { opacity: 0.6; }
+@media (max-width: 860px) { .wk { width: 100%; } .wk-day { flex: 1; width: auto; } }

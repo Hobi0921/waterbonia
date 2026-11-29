@@ -33,8 +33,9 @@ npm run seed
 ```
 
 This replaces the database with a new empty station. The database it replaced is kept beside it as
-`data/waterbonia.db.before-rebuild`, so nothing is lost by a rebuild. The drivers' schedule covers 30 days from
-the day you run it.
+`data/waterbonia.db.before-rebuild`, so nothing is lost by a rebuild. The drivers work a weekly pattern that
+repeats for ever: Ryan Monday and Tuesday, Nathan Wednesday and Thursday, Kasther Friday and Saturday. Nobody works
+Sunday.
 
 To try the reports with ten weeks of past orders instead, run `npm run seed:history`. Dispatch decisions depend
 on the time of day, so that data looks best when built during delivery hours.
@@ -117,7 +118,7 @@ on-time rate, delivery success rate and live status are the system's measures of
 
 1. A customer orders online, or the admin takes a phone order.
 2. The admin verifies the address if needed, then confirms the order.
-3. Dispatch groups confirmed orders and says which should leave now. The admin assigns them to a driver.
+3. Dispatch groups confirmed orders and says which should leave now. The admin assigns them to a driver. Only a driver on duty that day can be picked. Duty is a weekly pattern set once under Settings, Driver schedule (Every week), and any single date can still be switched On or Off there. A driver with an open trip cannot be taken off duty for that day.
 4. The driver checks the load against the list and starts the trip. Filled gallons move out for delivery in the ledger.
 5. At each stop the driver records gallons delivered, empties collected and payment, or marks it as failed with a reason.
 6. At the end of the trip the driver counts what came back. Differences go to the manager.
