@@ -3,7 +3,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { createApp } from './app.js';
-import { buildDemoDb, DEMO_ACCOUNTS, seedBase } from './seed.js';
+import { buildFreshDb, seedBase } from './seed.js';
 import { hashPassword } from './auth.js';
 
 const production = process.env.NODE_ENV === 'production';
@@ -18,7 +18,7 @@ const outdated = !db.prepare('PRAGMA table_info(items)').all().some((c) => c.nam
 if ((isEmpty || outdated) && !production) {
   console.log('Creating demo data...');
   db.close();
-  console.log(`Created ${buildDemoDb(dbPath)}.`);
+  console.log(`Created ${buildFreshDb(dbPath)}.`);
   db = openDb(dbPath);
 } else if (isEmpty) {
   // Production starts with the catalogue and one manager, with no demo people or accounts.
@@ -31,7 +31,7 @@ if ((isEmpty || outdated) && !production) {
   db.prepare("INSERT INTO users (username, password_hash, full_name, phone, role, created_at) VALUES ('manager', ?, 'Station manager', '', 'manager', ?)").run(hashPassword(password), new Date().toISOString());
 }
 
-const { app } = createApp(db, { demoAccounts: production ? null : DEMO_ACCOUNTS, shareDemo: process.env.WB_SHARE_DEMO === '1', secureCookies: production });
+const { app } = createApp(db, { secureCookies: production });
 // behind a proxy or tunnel, so that sign-in limits count each person and not the proxy
 app.set('trust proxy', production ? 1 : 'loopback');
 

@@ -288,7 +288,7 @@ const decisionWords = (b, rules) => {
   if (b.decision === 'overdue') return { pill: html`<span class="pill neg">Late</span>`, why: 'Its delivery time has passed.', urgent: true };
   if (b.decision === 'ready_deadline') return { pill: html`<span class="pill warn">Send now</span>`, why: `Should have left by ${minutesLabel(b.deadline_minutes)}.`, urgent: true };
   if (b.decision === 'ready_quantity') return { pill: html`<span class="pill pos">Ready</span>`, why: `Enough gallons for a full trip (${rules.minGallons} or more).`, urgent: false };
-  if (b.decision === 'hold') return { pill: html`<span class="pill">Hold</span>`, why: `Waiting for ${plural(b.gallons_short, 'more gallon')}. Send by ${minutesLabel(b.deadline_minutes)}.`, urgent: false };
+  if (b.decision === 'hold') return { pill: html`<span class="pill">Wait for more orders</span>`, why: `Waiting for ${plural(b.gallons_short, 'more gallon')}. Send by ${minutesLabel(b.deadline_minutes)}.`, urgent: false };
   return { pill: html`<span class="pill">Later</span>`, why: 'Not due yet.', urgent: false };
 };
 

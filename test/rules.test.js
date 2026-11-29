@@ -3,7 +3,7 @@ import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../server/db.js';
 import { createApp } from '../server/app.js';
-import { seedBase } from '../server/seed.js';
+import { seedBase, buildFreshDb } from '../server/seed.js';
 import { hashPassword } from '../server/auth.js';
 import { suggestBatches, orderStops } from '../server/dispatch.js';
 import { AREA, findStreet, insideArea, zoneOf } from '../server/geo.js';
@@ -561,8 +561,7 @@ test('the manager, and only the manager, can reset or switch off a customer logi
   assert.equal((await client().post('/auth/login', { username: 'ben', password: PASSWORD })).status, 401);
 });
 
-test('demo sign-in details are kept from other devices, answers are not cached, and HTTPS marks the cookie', async () => {
-  const demo = [{ role: 'Manager', name: 'M', username: 'boss', password: PASSWORD }];
+test('no sign-in details are offered, answers are not cached, and HTTPS marks the cookie', async () => {
   const start = async (opts) => {
     const { app } = createApp(db, opts);
     app.set('trust proxy', 'loopback');
@@ -572,18 +571,12 @@ test('demo sign-in details are kept from other devices, answers are not cached, 
   const stop = (s) => { s.closeAllConnections?.(); return new Promise((resolve) => s.close(resolve)); };
   const remote = { 'X-Forwarded-For': '203.0.113.9', 'X-Forwarded-Proto': 'https' };
 
-  const a = await start({ demoAccounts: demo });
-  const local = await fetch(`${a.url}/demo-accounts`);
-  assert.equal((await local.json()).length, 1);
-  assert.equal(local.headers.get('cache-control'), 'no-store');
-  assert.equal((await (await fetch(`${a.url}/demo-accounts`, { headers: remote })).json()).length, 0);
+  const a = await start({});
+  assert.equal((await fetch(`${a.url}/demo-accounts`)).status, 404); // there is no list of logins to read
+  assert.equal((await fetch(`${a.url}/me`)).headers.get('cache-control'), 'no-store');
   const viaHttps = await fetch(`${a.url}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...remote }, body: JSON.stringify({ username: 'boss', password: PASSWORD }) });
   assert.match(viaHttps.headers.get('set-cookie'), /; Secure/);
   await stop(a.s);
-
-  const b = await start({ demoAccounts: demo, shareDemo: true });
-  assert.equal((await (await fetch(`${b.url}/demo-accounts`, { headers: remote })).json()).length, 1);
-  await stop(b.s);
 });
 
 test('there is no dispatcher: none can be made, and an old dispatcher login is switched off', async () => {
@@ -657,4 +650,27 @@ test('stops run nearest-next from the station, with unpinned stops last', () => 
   const station = { lat: 0, lng: 0 };
   const route = orderStops([{ id: 'far', lat: 0, lng: 3 }, { id: 'none', lat: null, lng: null }, { id: 'near', lat: 0, lng: 1 }, { id: 'mid', lat: 0, lng: 2 }], station);
   assert.deepEqual(route.map((s) => s.id), ['near', 'mid', 'far', 'none']);
+});
+
+test('a fresh station has its logins, stock and drivers on duty, and not one order', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'wb-fresh-'));
+  try {
+    const file = join(dir, 'fresh.db');
+    buildFreshDb(file);
+    const f = openDb(file);
+    const n = (table) => f.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+    for (const table of ['orders', 'order_items', 'order_events', 'runs', 'run_loads', 'payments', 'issues']) assert.equal(n(table), 0, `${table} should be empty`);
+    assert.deepEqual(f.prepare('SELECT username FROM users ORDER BY username').all().map((u) => u.username), ['christien', 'kasther', 'manager', 'nathan', 'ryan']);
+    assert.equal(n('customers'), 1);
+    assert.equal(f.prepare("SELECT COUNT(*) AS n FROM addresses WHERE status = 'verified'").get().n, 2);
+    assert.ok(n('driver_shifts') >= 3 * 30);
+    // the only stock movements are the opening counts
+    assert.equal(f.prepare("SELECT COUNT(*) AS n FROM stock_movements WHERE reason != 'opening_count' AND note != 'Opening count'").get().n, 0);
+    f.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

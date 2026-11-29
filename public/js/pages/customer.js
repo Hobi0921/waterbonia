@@ -72,8 +72,9 @@ const whenFields = (draft, prefix) => {
     </div>
     <div class="field"><span class="label">Time</span>
       <div class="seg block" role="radiogroup" aria-label="Delivery time">
-        ${['morning', 'afternoon'].map((w) => html`<label><input type="radio" name="${prefix}-window" value="${w}" data-change="draftWindow" ${draft.window === w ? 'checked' : ''} ${windowPassed(draft.date, w) ? 'disabled' : ''}><span>${WINDOW_SHORT[w]}</span></label>`)}
+        ${['morning', 'afternoon'].map((w) => html`<label><input type="radio" name="${prefix}-window" value="${w}" data-change="draftWindow" ${draft.window === w ? 'checked' : ''} ${windowPassed(draft.date, w) ? 'disabled' : ''}><span>${WINDOW_SHORT[w]}${windowPassed(draft.date, w) ? html`<small>Passed today</small>` : ''}</span></label>`)}
       </div>
+      ${windowPassed(draft.date, 'morning') ? html`<p class="time-note" role="status">The morning has passed. <button class="text-btn" type="button" data-act="pickTomorrowMorning">Choose tomorrow morning</button></p>` : ''}
     </div>
   </div>`;
 };
@@ -209,6 +210,7 @@ changes.draftDate = (el, ctx) => {
   ctx.rerender();
 };
 changes.draftWindow = (el, ctx) => { draft.window = el.value; ctx.rerender(); };
+actions.pickTomorrowMorning = (el, ctx) => { draft.date = addDays(today(), 1); draft.window = 'morning'; ctx.rerender(); };
 inputs.draftNotes = (el) => { draft.notes = el.value; };
 
 /* ---------- Order water ---------- */
@@ -230,16 +232,18 @@ export const orderWaterPage = {
         ${orderSummary(draft, catalog, addresses, { submitAct: 'placeOrder', submitWord: 'Place order' })}
       </div>
       ${orderBar(draft, catalog, addresses, { submitAct: 'placeOrder', submitWord: 'Place order' })}`;
+    // what is already on its way sits under the main action, so ordering is the first thing seen
+    const onItsWay = active.length ? html`<section class="stack-s"><h2 class="small-h">On its way</h2>${active.map((o) => html`<a class="row-link between" href="#/orders/${o.id}">
+        <span><b style="font-weight:600">${customerStatusWord(o.status)}</b><span class="sub-line">${lines(o, { size: 18 })}</span></span>
+        <span class="card-link">Track</span>
+      </a>`)}</section>` : '';
     return html`
       ${titleRow('Order water')}
-      ${active.length ? html`<div class="stack-s" style="margin-bottom:24px">${active.map((o) => html`<a class="row-link between" href="#/orders/${o.id}">
-        <span><b style="font-weight:500">${customerStatusWord(o.status)}</b><span class="sub-line">${lines(o, { size: 18 })}</span></span>
-        <span class="card-link">Track</span>
-      </a>`)}</div>` : ''}
       ${repeat ? html`<div class="stack">
         ${repeatCard(repeat, draft, { act: 'orderRepeat' })}
+        ${onItsWay}
         ${disclosure('order-different', 'Order something different', form, started)}
-      </div>` : form}`;
+      </div>` : html`<div class="stack">${form}${onItsWay}</div>`}`;
   },
 };
 

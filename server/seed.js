@@ -1,7 +1,7 @@
 // Demo data for trying the app and for the project defence. Every historical order is played through the
 // real business rules on a moved clock, so the reports, ledger and balances agree with each other by
 // construction. All people, addresses, prices and phone numbers here are made up.
-import { rmSync, renameSync } from 'node:fs';
+import { rmSync, renameSync, existsSync, copyFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
@@ -10,13 +10,16 @@ import { hashPassword } from './auth.js';
 import { findStreet } from './geo.js';
 import { setNow, now, localDate, localMinutes, localToDate, addDays, iso } from './lib.js';
 
-// Test logins for the demo only. They are never created when NODE_ENV=production.
+// The starting password of every account made here. Never created when NODE_ENV=production.
 export const DEMO_PASSWORD = 'waterbonia-demo';
-export const DEMO_ACCOUNTS = [
-  { role: 'Customer', name: 'Maricel Dela Cruz', username: 'maricel', password: DEMO_PASSWORD },
-  { role: 'Driver', name: 'Rommel Santos', username: 'rommel', password: DEMO_PASSWORD },
-  { role: 'Admin', name: 'Luz Villanueva', username: 'manager', password: DEMO_PASSWORD },
+
+const DRIVER_ROWS = [
+  ['ryan', 'Ryan Gabriel Laxamana', '0917 555 0303', 'Tricycle with sidecar', 20],
+  ['nathan', 'Nathan Daniel Perez', '0917 555 0304', 'Multicab van', 40],
+  ['kasther', 'Kasther Troi Segarra', '0917 555 0305', 'Tricycle with sidecar', 20],
 ];
+// what the station holds on the first day: [item, filled, empties]
+const OPENING_STOCK = [['ROUND', 90, 30], ['SLIM', 80, 30], ['DISP', 12, 0], ['CAP_ROUND', 1500, 0], ['CAP_BIG', 1500, 0], ['CAP_INNER', 200, 0], ['CAP_SMALL', 200, 0], ['SEAL', 2400, 0], ['FAUCET', 30, 0]];
 
 const peso = (n) => n * 100;
 const HISTORY_DAYS = 70;
@@ -53,7 +56,7 @@ const onStreet = (name, along = 0.5) => {
   return { street: name, lat, lng };
 };
 const CUSTOMERS = [
-  { name: 'Maricel Dela Cruz', phone: '0917 555 0121', username: 'maricel', addresses: [
+  { name: 'Christien Michael Jimenez', phone: '0917 555 0121', username: 'christien', addresses: [
     { label: 'Home', house_no: '14-C', ...onStreet('Sampaguita Street', 0.3), landmark: 'Green gate beside the sari-sari store' },
     { label: 'Shop', house_no: '220-A', ...onStreet('Queens Avenue', 0.4), landmark: 'Salon with a blue awning, across the basketball court' },
   ] },
@@ -93,14 +96,9 @@ export function seedDemo(db) {
   const start = addDays(today, -HISTORY_DAYS);
   at(start, 6 * 60);
 
-  const manager = { id: addUser('manager', 'Luz Villanueva', '0917 555 0301', 'manager'), role: 'manager' };
+  const manager = { id: addUser('manager', 'Admin', '0917 555 0301', 'manager'), role: 'manager' };
   const dispatcher = manager; // the admin takes the phone orders and sends out the drivers
-  const driverRows = [
-    ['rommel', 'Rommel Santos', '0917 555 0303', 'Tricycle with sidecar', 20],
-    ['ed', 'Edgar Cruz', '0917 555 0304', 'Multicab van', 40],
-    ['nilo', 'Nilo Garcia', '0917 555 0305', 'Tricycle with sidecar', 20],
-  ];
-  const drivers = driverRows.map(([username, name, phone, vehicle, capacity]) => {
+  const drivers = DRIVER_ROWS.map(([username, name, phone, vehicle, capacity]) => {
     const id = addUser(username, name, phone, 'driver');
     db.prepare('INSERT INTO driver_profiles (user_id, vehicle, capacity_gallons) VALUES (?,?,?)').run(id, vehicle, capacity);
     return { id, role: 'driver', capacity };
@@ -117,7 +115,7 @@ export function seedDemo(db) {
   const itemId = Object.fromEntries(db.prepare('SELECT id, code FROM items').all().map((r) => [r.code, r.id]));
   const round = itemId.ROUND;
   const slim = itemId.SLIM;
-  for (const [code, full, empty] of [['ROUND', 90, 30], ['SLIM', 80, 30], ['DISP', 12, 0], ['CAP_ROUND', 1500, 0], ['CAP_BIG', 1500, 0], ['CAP_INNER', 200, 0], ['CAP_SMALL', 200, 0], ['SEAL', 2400, 0], ['FAUCET', 30, 0]]) {
+  for (const [code, full, empty] of OPENING_STOCK) {
     const item = db.prepare('SELECT id FROM items WHERE code = ?').get(code);
     svc.receiveStock(manager, { item_id: item.id, qty: full, note: 'Opening count' });
     if (empty) svc.receiveStock(manager, { item_id: item.id, qty: empty, bucket: 'empty', note: 'Opening count' });
@@ -280,7 +278,7 @@ export function seedDemo(db) {
   });
 
   at(today, earlier(windowStart - 60));
-  // Rommel's run is out on the road, with Maricel's stop still ahead of him
+  // Ryan's run is out on the road, with Christien's stop still ahead of them
   const outOrders = [
     place(customers[1], 0, activeWindow, today, [{ item_id: slim, qty: 4 }]),
     place(customers[0], 0, activeWindow, today, [{ item_id: slim, qty: 2 }, { item_id: round, qty: 1 }], 'Please ring the bell twice'),
@@ -296,7 +294,7 @@ export function seedDemo(db) {
   at(today, earlier(windowStart + 20));
   svc.deliverOrder({ id: drivers[0].id, role: 'driver' }, outOrders[0].id, { lines: [{ item_id: slim, delivered_qty: 4, empties_collected: 4 }], payment: { method: 'cash' } });
 
-  // Edgar has a planned run waiting to load
+  // Nathan has a planned run waiting to load
   const plannedOrders = [
     place(customers[6], 0, activeWindow, today, [{ item_id: round, qty: 6 }]),
     place(customers[7], 0, activeWindow, today, [{ item_id: slim, qty: 2 }]),
@@ -338,17 +336,58 @@ export function seedDemo(db) {
   setNow(null);
 }
 
+// A brand-new station: the four logins, one verified customer, the opening stock and the drivers' schedule.
+// No orders, trips, payments or history of any kind.
+export function seedFresh(db) {
+  seedBase(db);
+  const svc = createServices(db);
+  const today = localDate(now());
+  const hash = hashPassword(DEMO_PASSWORD);
+  const addUser = (username, fullName, phone, role) => Number(db.prepare('INSERT INTO users (username, password_hash, full_name, phone, role, created_at) VALUES (?,?,?,?,?,?)').run(username, hash, fullName, phone, role, iso()).lastInsertRowid);
+
+  const manager = { id: addUser('manager', 'Admin', '0917 555 0301', 'manager'), role: 'manager' };
+  const drivers = DRIVER_ROWS.map(([username, name, phone, vehicle, capacity]) => {
+    const id = addUser(username, name, phone, 'driver');
+    db.prepare('INSERT INTO driver_profiles (user_id, vehicle, capacity_gallons) VALUES (?,?,?)').run(id, vehicle, capacity);
+    return id;
+  });
+
+  const c = CUSTOMERS[0]; // the customer login: Christien, with a home and a shop address
+  const userId = addUser(c.username, c.name, c.phone, 'customer');
+  const customerId = Number(db.prepare('INSERT INTO customers (user_id, name, phone, created_at) VALUES (?,?,?,?)').run(userId, c.name, c.phone, iso()).lastInsertRowid);
+  for (const a of c.addresses) {
+    const address = svc.createAddress(manager, { customer_id: customerId, contact_name: c.name, contact_phone: c.phone, ...a });
+    svc.verifyAddress(manager, address.id, { how: 'call' });
+  }
+
+  for (const [code, full, empty] of OPENING_STOCK) {
+    const item = db.prepare('SELECT id FROM items WHERE code = ?').get(code);
+    svc.receiveStock(manager, { item_id: item.id, qty: full, note: 'Opening count' });
+    if (empty) svc.receiveStock(manager, { item_id: item.id, qty: empty, bucket: 'empty', note: 'Opening count' });
+  }
+  // gallons already sitting with customers when the system starts
+  for (const code of ['ROUND', 'SLIM']) {
+    const item = db.prepare('SELECT id FROM items WHERE code = ?').get(code);
+    svc.move(item.id, null, 'customer', 60, 'opening_count', { note: 'Opening count', actorId: manager.id });
+  }
+
+  // shifts: every driver is on duty for the next 30 days, so the admin can send out a trip on any day
+  for (let d = 0; d < 30; d += 1) for (const id of drivers) svc.setShift(manager, { driver_id: id, date: addDays(today, d), on: true });
+}
+
 // Builds in a temporary file and swaps it in at the end, so a failure can never leave a half-seeded database.
-export function buildDemoDb(dbPath) {
+// The database being replaced is first copied to <name>.before-rebuild, so nothing is lost by a rebuild.
+export function buildDemoDb(dbPath, seed = seedDemo) {
   const temp = `${dbPath}.building`;
   for (const suffix of ['', '-wal', '-shm']) rmSync(temp + suffix, { force: true });
   const db = openDb(temp);
   try {
-    seedDemo(db);
+    seed(db);
     db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;');
     const count = (t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
     const summary = `${count('orders')} orders, ${count('runs')} runs and ${count('stock_movements')} stock movements`;
     db.close();
+    if (existsSync(dbPath)) copyFileSync(dbPath, `${dbPath}.before-rebuild`);
     for (const suffix of ['', '-wal', '-shm']) rmSync(dbPath + suffix, { force: true });
     renameSync(temp, dbPath);
     return summary;
@@ -359,10 +398,15 @@ export function buildDemoDb(dbPath) {
   }
 }
 
+export const buildFreshDb = (dbPath) => buildDemoDb(dbPath, seedFresh);
+
+// npm run seed          a brand-new station, no orders
+// npm run seed:history  the same station with ten weeks of past orders, for trying the reports
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const dbPath = process.env.WB_DB || join(dirname(fileURLToPath(import.meta.url)), '../data/waterbonia.db');
+  const history = process.argv.includes('--history');
   try {
-    console.log(`Seeded ${buildDemoDb(dbPath)}.`);
+    console.log(`Created ${(history ? buildDemoDb : buildFreshDb)(dbPath)}.`);
   } catch (err) {
     if (err.code === 'EBUSY' || err.code === 'EPERM') console.error('The database is in use. Stop the server (Ctrl+C), then run this again.');
     else console.error(err);

@@ -1,6 +1,6 @@
 // Boot, sign-in, the shell around every screen, routing and live updates.
 import { html, api, post, actions, forms, changes, inputs, formValues, toast, closeDialog, dialogIsOpen, openDialog, wireDialog, setSignedOutHandler, ApiError } from './core.js';
-import { icon, mark, gallon, avatar, clearMaps, loadGeo, setStation } from './ui.js';
+import { icon, mark, avatar, clearMaps, loadGeo, setStation, telUrl } from './ui.js';
 import * as customer from './pages/customer.js';
 import * as staff from './pages/staff.js';
 import * as driver from './pages/driver.js';
@@ -306,7 +306,6 @@ forms.changePassword = async (v) => { await post('/auth/password', v); closeDial
 
 /* ---------- sign in ---------- */
 let authMode = 'signin';
-let demoAccounts = [];
 
 function renderAuth() {
   document.title = `${authMode === 'newPassword' ? 'Choose a password' : authMode === 'register' ? 'Create an account' : 'Sign in'} · Waterbonia`;
@@ -314,30 +313,33 @@ function renderAuth() {
     <section class="auth-side">
       <div class="brand" style="padding:0">${mark(32)}<span><b style="font-size:18px">Waterbonia</b><span>${me?.station?.name ?? ''}</span></span></div>
       <div>
-        <h1>The right gallon, to the right gate.</h1>
-        <p>Order water, track it to your door, and keep every container accounted for, from the refilling station to the customer and back. Delivery is free.</p>
+        <h1>Water at your gate, tracked all the way.</h1>
+        <p>Order in a few taps and follow the delivery. Delivery is free.</p>
       </div>
-      <div class="auth-bottles" aria-hidden="true">
-        <figure>${gallon('ROUND', 128)}<figcaption>Round gallon, 20 liters</figcaption></figure>
-        <figure>${gallon('SLIM', 128)}<figcaption>Slim with faucet, 20 liters</figcaption></figure>
-      </div>
+      <ol class="auth-route" aria-label="How it works">
+        <li>Order<span>Pick your gallons and a time.</span></li>
+        <li>We confirm<span>The station checks your address.</span></li>
+        <li>On the way<span>See how many stops are before yours.</span></li>
+        <li>Delivered<span>Pay the driver in cash or GCash.</span></li>
+      </ol>
     </section>
     <section class="auth-form-wrap">
       ${authMode === 'newPassword' ? newPasswordForm() : authMode === 'signin' ? signInForm() : registerForm()}
     </section>
   </div>`);
 }
+const authTabs = (on) => html`<div class="auth-tabs">
+  <button type="button" aria-current="${on === 'signin' ? 'true' : 'false'}" data-act="showSignIn">Sign in</button>
+  <button type="button" aria-current="${on === 'register' ? 'true' : 'false'}" data-act="showRegister">Create account</button>
+</div>`;
 const signInForm = () => html`<form class="auth-form" data-form="signIn">
-  <h2>Sign in</h2>
+  ${authTabs('signin')}
+  <h2>Welcome back</h2>
   <div class="field"><label for="u">Username</label><input class="input" id="u" name="username" required autocomplete="username" autocapitalize="none"></div>
   <div class="field"><label for="p">Password</label><span class="pw"><input class="input" id="p" name="password" type="password" required autocomplete="current-password"><button class="text-btn pw-toggle" type="button" data-act="togglePassword" aria-pressed="false">Show</button></span></div>
   <p class="form-error" role="alert"></p>
   <button class="btn primary big full">Sign in</button>
-  <p class="muted">New customer? <button class="text-btn" type="button" data-act="showRegister">Create an account</button></p>
-  ${demoAccounts.length ? html`<div class="stack-s">
-    <p class="muted">Try the demo as:</p>
-    <div class="demo-list">${demoAccounts.map((d) => html`<button class="demo-row" type="button" data-act="demoLogin" data-user="${d.username}" data-pass="${d.password}"><b>${d.role}</b><span>${d.name}</span></button>`)}</div>
-  </div>` : ''}
+  <p class="auth-help">Forgot your password? ${me?.station?.phone ? html`Call the station at <a href="${telUrl(me.station.phone)}">${me.station.phone}</a> and we will reset it.` : 'Call the station and we will reset it.'}</p>
 </form>`;
 // shown in place of the app while a password set by the manager is still in use
 const newPasswordForm = () => html`<form class="auth-form" data-form="newPassword">
@@ -351,14 +353,15 @@ const newPasswordForm = () => html`<form class="auth-form" data-form="newPasswor
 </form>`;
 forms.newPassword = async (v) => { await post('/auth/password', v); toast('Password changed'); boot(); };
 const registerForm = () => html`<form class="auth-form" data-form="register">
+  ${authTabs('register')}
   <h2>Create your account</h2>
+  <p class="sub">It takes a minute. You will add your delivery address next.</p>
   <div class="field"><label for="r-n">Full name</label><input class="input" id="r-n" name="full_name" required maxlength="80" autocomplete="name"></div>
   <div class="field"><label for="r-ph">Mobile number</label><input class="input" id="r-ph" name="phone" type="tel" required maxlength="20" autocomplete="tel" placeholder="0917 555 0123"></div>
   <div class="field"><label for="r-u">Username</label><input class="input" id="r-u" name="username" required minlength="3" maxlength="40" autocapitalize="none" autocomplete="username"></div>
   <div class="field"><label for="r-p">Password</label><span class="pw"><input class="input" id="r-p" name="password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="r-p-h"><button class="text-btn pw-toggle" type="button" data-act="togglePassword" aria-pressed="false">Show</button></span><span class="hint" id="r-p-h">At least 8 characters.</span></div>
   <p class="form-error" role="alert"></p>
   <button class="btn primary big full">Create account</button>
-  <p class="muted">Already have one? <button class="text-btn" type="button" data-act="showSignIn">Sign in</button></p>
 </form>`;
 actions.togglePassword = (el) => {
   const input = el.parentElement.querySelector('input');
@@ -370,9 +373,15 @@ actions.togglePassword = (el) => {
 };
 actions.showRegister = () => { authMode = 'register'; renderAuth(); };
 actions.showSignIn = () => { authMode = 'signin'; renderAuth(); };
-actions.demoLogin = async (el) => { await post('/auth/login', { username: el.dataset.user, password: el.dataset.pass }); boot(); };
 forms.signIn = async (v) => { await post('/auth/login', v); boot(); };
-forms.register = async (v) => { await post('/auth/register', v); boot(); };
+// A new customer has no address yet, so the first step is adding one.
+forms.register = async (v) => {
+  await post('/auth/register', v);
+  location.hash = '#/addresses';
+  await boot();
+  toast('Welcome! First, add where we should deliver.');
+  actions.addAddress(null, ctx);
+};
 
 async function boot() {
   current = null;
@@ -384,7 +393,6 @@ async function boot() {
     return;
   }
   if (!me.user) {
-    demoAccounts = await api('/demo-accounts').catch(() => []);
     authMode = 'signin';
     renderAuth();
     return;

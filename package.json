@@ -11,6 +11,7 @@
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
     "seed": "node --disable-warning=ExperimentalWarning server/seed.js",
+    "seed:history": "node --disable-warning=ExperimentalWarning server/seed.js --history",
     "test": "node --disable-warning=ExperimentalWarning --test"
   },
   "dependencies": {

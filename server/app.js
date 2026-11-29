@@ -27,9 +27,7 @@ const csvCell = (v) => {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-
-export function createApp(db, { demoAccounts = null, shareDemo = false, secureCookies = false } = {}) {
+export function createApp(db, { secureCookies = false } = {}) {
   const app = express();
   const clients = new Set();
 
@@ -118,9 +116,6 @@ export function createApp(db, { demoAccounts = null, shareDemo = false, secureCo
 
   /* ---------- session ---------- */
   api.get('/me', (req, res) => res.json(me(req)));
-  // The demo sign-in buttons carry passwords, so only the computer running the app is shown them,
-  // unless the person running it has chosen to share them (WB_SHARE_DEMO=1).
-  api.get('/demo-accounts', (req, res) => res.json(demoAccounts && (shareDemo || LOOPBACK.has(req.ip)) ? demoAccounts : []));
   api.post('/auth/login', async (req, res) => { setSession(req, res, await auth.login(req.body ?? {}, req.ip)); res.json({ ok: true }); });
   api.post('/auth/register', (req, res) => { setSession(req, res, auth.register(req.body ?? {}, req.ip)); res.status(201).json({ ok: true }); });
   api.post('/auth/logout', (req, res) => { auth.logout(req.token); res.clearCookie(COOKIE, { path: '/' }); res.json({ ok: true }); });

@@ -123,12 +123,8 @@ const onTheRoad = (run) => {
         <a class="btn primary big full" href="#/stop/${now.id}">I am at the door</a>
       </section>
       ${next ? html`<section class="panel">
-        <header><h2>Next stop</h2><button class="text-btn small" data-act="toggleReorder">${reordering ? 'Done' : 'Change the order'}</button></header>
-        ${queueStop(next)}
-      </section>` : ''}
-      ${later.length ? html`<section class="panel">
-        <header><h2>Then</h2><span class="muted small">${plural(later.length, 'stop')}</span></header>
-        ${later.map(queueStop)}
+        <header><h2>Next stops</h2><button class="text-btn small" data-act="toggleReorder">${reordering ? 'Done' : 'Change the order'}</button></header>
+        ${[next, ...later].map(queueStop)}
       </section>` : ''}
       ${finished.length ? html`<section class="panel"><header><h2>Done</h2></header>
         ${finished.map((o) => html`<div class="stop-line"><span class="stop-num ${o.status === 'delivered' ? 'done' : 'bad'}">${o.stop_seq}</span><div><span>${addressLine(o.address)}</span><span class="sub-line">${o.status === 'delivered' ? `Delivered ${dateTime(o.delivered_at)}` : 'Not delivered. The station will follow up.'}</span></div><span></span></div>`)}

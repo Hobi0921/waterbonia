@@ -16,25 +16,28 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000. The first run builds a demo database, which takes a few seconds. The sign-in
-page has one button per role, so you can switch between Customer, Driver and Admin without
-typing anything.
+Open http://localhost:3000. The first run builds a brand-new station in `data/waterbonia.db`, which takes a
+few seconds. It has the logins below, a price list, opening stock and the drivers on duty, and **no orders at
+all**: the first order placed is WB-00001. Sign in by typing a username and password.
 
 | Role | Username | Password |
 | --- | --- | --- |
-| Customer | `maricel` | `waterbonia-demo` |
-| Driver | `rommel` (also `ed`, `nilo`) | `waterbonia-demo` |
+| Customer | `christien` | `waterbonia-demo` |
+| Driver | `ryan` (also `nathan`, `kasther`) | `waterbonia-demo` |
 | Admin | `manager` | `waterbonia-demo` |
 
-**Before a presentation, re-create the demo data on the same day.** "Today" in the demo is the day it was
-built. Stop the server, then:
+**To start again from nothing**, for example before a presentation, stop the server (Ctrl+C), then:
 
 ```bash
 npm run seed
 ```
 
-The demo looks best when built during delivery hours. Dispatch decisions depend on the time: late in the
-evening, today's waiting orders correctly show as Late instead of Ready or Hold.
+This replaces the database with a new empty station. The database it replaced is kept beside it as
+`data/waterbonia.db.before-rebuild`, so nothing is lost by a rebuild. The drivers' schedule covers 30 days from
+the day you run it.
+
+To try the reports with ten weeks of past orders instead, run `npm run seed:history`. Dispatch decisions depend
+on the time of day, so that data looks best when built during delivery hours.
 
 Run the automated tests:
 
@@ -104,7 +107,7 @@ Nothing was removed. Detail that is rarely needed sits one click further in.
 **Aram (2024)** evaluated quantity-based batching and schedule-based dispatching, and found combining them
 reduces cost. The To send out tab on the Orders screen does exactly this. A batch is **Ready** once it holds enough gallons
 (default 12), **Send now** once it reaches its send-by time (default 2 hours before the delivery time ends)
-however small it is, and **Hold** until then. The manager sets both numbers in Settings, under Station and rules. The logic
+however small it is, and **Wait for more orders** (`hold` in the code) until then. The manager sets both numbers in Settings, under Station and rules. The logic
 is in [server/dispatch.js](server/dispatch.js).
 
 **Akinruwa and Kalu (2025)** stress speed, dependability and responsiveness in last-mile delivery. The
@@ -147,7 +150,7 @@ Map data © OpenStreetMap contributors, under the [Open Database License](https:
 - **Live updates:** Server-Sent Events. The server only says "something changed", and each page refetches through the normal checked routes.
 - **Security:** salted scrypt passwords, hashed session tokens in HttpOnly cookies, sign-in rate limiting, role and ownership checks on every route, escaped output, and a Content Security Policy.
 - **Accounts:** failed sign-ins are limited per connection, per account and per pair of the two. A password set by the manager (a new team member, or a reset) must be replaced at the next sign-in before anything else opens. The manager can reset a customer's forgotten password or switch their login off from the Customers page.
-- **Demo sign-in buttons** only appear on the computer running the app. Other devices on a shared link or the same Wi-Fi see a plain sign-in form; give them a login yourself, or start the app with `WB_SHARE_DEMO=1` to show the buttons to everyone. The demo passwords are public, so **never put real customer information into a demo database**.
+- **No sign-in buttons.** Every login is typed. The starting password is the same for all five accounts and is written in this file, so **never put real customer information into this database** until the passwords are changed (Change password, or the manager's Team page).
 
 ## Things to replace with real information
 

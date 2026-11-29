@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T00:00:00Z",
+  "title": "Design System: Waterbonia",
+  "extensions": {
+    "colorMeta": {
+      "shell-blue": { "role": "primary", "displayName": "Shell Blue", "canonical": "#0c2a66", "tonalRamp": ["#050f26", "#0a1f4d", "#0c2a66", "#2a4a8c", "#5873aa", "#8da0c8", "#c9d6f0", "#eaf0fa"] },
+      "cobalt": { "role": "primary", "displayName": "Cobalt", "canonical": "#1457d6", "tonalRamp": ["#08204f", "#0c3a8f", "#0f47b0", "#1457d6", "#4a7fe0", "#7fa3ea", "#c7d8f8", "#e4ecfb"] },
+      "done-green": { "role": "secondary", "displayName": "Done Green", "canonical": "#15803d", "tonalRamp": ["#052e16", "#0a4a24", "#116a31", "#15803d", "#3d9a5f", "#7ab992", "#bfdccb", "#e6f2ea"] },
+      "failed-red": { "role": "secondary", "displayName": "Failed Red", "canonical": "#b91c1c", "tonalRamp": ["#450a0a", "#7f1414", "#9d1818", "#b91c1c", "#cb5252", "#dc8d8d", "#efc4c4", "#fbeaea"] },
+      "late-amber": { "role": "secondary", "displayName": "Late Amber", "canonical": "#b45309", "tonalRamp": ["#451a03", "#78350f", "#92400e", "#b45309", "#cc7a33", "#e0a468", "#f0cfa6", "#faeedd"] },
+      "round-teal": { "role": "tertiary", "displayName": "Round Teal", "canonical": "#0e7490", "tonalRamp": ["#042f3c", "#08495c", "#0b5d75", "#0e7490", "#3b90a8", "#7ab5c5", "#bcdbe4", "#dff1f5"] },
+      "slim-amber": { "role": "tertiary", "displayName": "Slim Amber", "canonical": "#96620a", "tonalRamp": ["#3b2504", "#5f3e07", "#7a4f08", "#96620a", "#b0832f", "#cca766", "#e6d0a3", "#faefd9"] },
+      "ground": { "role": "neutral", "displayName": "Blue-grey Ground", "canonical": "#f2f5fa", "tonalRamp": ["#0f172a", "#334155", "#566379", "#8794ab", "#cdd6e4", "#dde4ef", "#e9eef5", "#f2f5fa"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Sign-in headline only." },
+      "headline": { "displayName": "Headline", "purpose": "Screen titles and the sign-in form heading." },
+      "title": { "displayName": "Title", "purpose": "Section and group headings, choice names." },
+      "body": { "displayName": "Body", "purpose": "All running text; inputs are 16px." },
+      "label": { "displayName": "Label", "purpose": "Field labels, stop numbers, meta." }
+    },
+    "shadows": [
+      { "name": "dialog", "value": "0 24px 64px rgba(12, 42, 102, 0.28)", "purpose": "Modal dialogs." },
+      { "name": "toast", "value": "0 6px 20px rgba(0, 0, 0, 0.2)", "purpose": "Messages." },
+      { "name": "menu", "value": "0 8px 24px rgba(14, 30, 36, 0.14)", "purpose": "Small dropdown menus." },
+      { "name": "map-pin", "value": "0 1px 4px rgba(0, 0, 0, 0.35)", "purpose": "Markers over map tiles." },
+      { "name": "current-stop-halo", "value": "0 0 0 4px #c7d8f8", "purpose": "Ring around the current stop (no blur)." }
+    ],
+    "motion": [
+      { "name": "ease-state", "value": "150ms ease", "purpose": "Hover and border transitions." },
+      { "name": "ease-out", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Phone menu slide (200ms)." }
+    ],
+    "breakpoints": [
+      { "name": "tablet", "value": "1180px" },
+      { "name": "phone", "value": "860px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one cobalt action per screen.",
+      "html": "<button class=\"ds-btn-primary\">Place order</button>",
+      "css": ".ds-btn-primary { height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: 10px; background: #1457d6; color: #fff; font: 600 15px system-ui, sans-serif; cursor: pointer; } .ds-btn-primary:hover { background: #0f47b0; } .ds-btn-primary:focus-visible { outline: 3px solid #c7d8f8; outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Outlined, for everything that is not the main action.",
+      "html": "<button class=\"ds-btn\">Edit</button>",
+      "css": ".ds-btn { height: 40px; padding: 0 16px; border: 1px solid #8794ab; border-radius: 10px; background: #fff; color: #0f172a; font: 600 15px system-ui, sans-serif; cursor: pointer; } .ds-btn:hover { background: #e4ecfb; border-color: #1457d6; color: #1457d6; } .ds-btn:focus-visible { outline: 3px solid #c7d8f8; outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "44px field with a 3:1 edge and a cobalt focus ring.",
+      "html": "<input class=\"ds-input\" placeholder=\"Phone number\">",
+      "css": ".ds-input { height: 44px; width: 240px; padding: 0 12px; border: 1px solid #8794ab; border-radius: 10px; background: #fff; color: #0f172a; font: 16px system-ui, sans-serif; } .ds-input:hover { border-color: #0f172a; } .ds-input:focus-visible { outline: 3px solid #c7d8f8; border-color: #1457d6; }"
+    },
+    {
+      "name": "Rail Navigation Item",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Deep-blue rail; the current item is a white pill.",
+      "html": "<div style=\"background:#0c2a66;padding:14px;width:200px\"><a class=\"ds-nav\" href=\"#\">Orders</a><a class=\"ds-nav ds-nav-current\" href=\"#\">Today</a></div>",
+      "css": ".ds-nav { display: flex; align-items: center; height: 44px; padding: 0 12px; margin-bottom: 4px; border-radius: 10px; color: #c9d6f0; font: 15px system-ui, sans-serif; text-decoration: none; } .ds-nav:hover { background: rgba(255,255,255,0.09); color: #fff; } .ds-nav-current { background: #fff; color: #0c2a66; font-weight: 600; }"
+    },
+    {
+      "name": "Status Pill",
+      "kind": "chip",
+      "refersTo": "stop",
+      "description": "24px pill for order state and counts.",
+      "html": "<span class=\"ds-pill\">On the way</span>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; background: #e4ecfb; color: #173a8a; font: 600 13px system-ui, sans-serif; }"
+    },
+    {
+      "name": "Route Line",
+      "kind": "custom",
+      "refersTo": "stop",
+      "description": "Signature: station square then numbered stops joined by a 4px line; delivered green, current cobalt with ring, failed red.",
+      "html": "<div class=\"ds-route\"><i class=\"ds-station\"></i><b class=\"ds-stop done\">1</b><b class=\"ds-stop done\">2</b><b class=\"ds-stop now\">3</b><b class=\"ds-stop\">4</b><b class=\"ds-stop bad\">5</b></div>",
+      "css": ".ds-route { display: flex; align-items: center; padding: 4px 2px; font-family: system-ui, sans-serif; } .ds-station { width: 14px; height: 14px; border-radius: 4px; background: #0c2a66; } .ds-stop { position: relative; display: grid; place-items: center; width: 28px; height: 28px; margin-left: 16px; border-radius: 50%; background: #fff; border: 2px solid #8794ab; color: #475569; font-size: 13px; font-weight: 700; } .ds-stop::before { content: ''; position: absolute; right: 100%; top: 50%; width: 16px; height: 4px; margin-top: -2px; background: #cdd6e4; } .ds-stop.done { background: #15803d; border-color: #15803d; color: #fff; } .ds-stop.done::before { background: #15803d; } .ds-stop.now { background: #1457d6; border-color: #1457d6; color: #fff; box-shadow: 0 0 0 4px #c7d8f8; } .ds-stop.bad { background: #b91c1c; border-color: #b91c1c; color: #fff; }"
+    },
+    {
+      "name": "Gallon Chip",
+      "kind": "chip",
+      "refersTo": "colors.round-teal",
+      "description": "Gallon type: colour plus label plus count; round teal, slim amber.",
+      "html": "<span class=\"ds-line ds-round\">Round <b>3</b></span> <span class=\"ds-line ds-slim\">Slim <b>2</b></span>",
+      "css": ".ds-line { display: inline-flex; gap: 6px; margin-right: 14px; font: 15px system-ui, sans-serif; color: #0f172a; } .ds-line b { font-weight: 600; font-variant-numeric: tabular-nums; } .ds-round b { color: #0e7490; } .ds-slim b { color: #96620a; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Route Line",
+    "overview": "Delivery progress is a metro line. A trip is a station followed by numbered stops joined by a thick line, and the same picture explains the admin's Today screen, the driver's trip, and the customer's order tracking. Everything else is quiet: a white working area, one deep-blue shell, one cobalt action colour, system sans. Density is working-tool, not marketing. Sections are separated by space and a heading, not a box around each.",
+    "keyCharacteristics": [
+      "Deep-blue shell (rail, sign-in side, toast, map station pin) around white working screens.",
+      "One action colour, cobalt.",
+      "Line ink is a fixed vocabulary: done green, current cobalt, late amber, failed red, grey-blue track.",
+      "Round gallon teal, slim gallon amber, always with silhouette and label.",
+      "Tabular numerals on every count, price and stop number."
+    ],
+    "rules": [
+      { "name": "The Line Ink Rule", "body": "Stop state is told by fill and glyph together: done is green, current is cobalt with a ring, failed is red, upcoming is a white circle with a grey edge. Never invent another status colour for a stop.", "section": "colors" },
+      { "name": "The Two Gallons Rule", "body": "Round is teal, slim is amber, on every screen, with the silhouette and the word beside the colour.", "section": "colors" },
+      { "name": "The One Action Rule", "body": "Cobalt is the only action colour. Shell blue is structure, not action.", "section": "colors" },
+      { "name": "The Tabular Rule", "body": "Counts, prices, stop numbers and KPIs use tabular numerals.", "section": "typography" },
+      { "name": "The Floating Only Rule", "body": "A shadow means the thing floats over other content. Resting surfaces get a hairline or nothing.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do draw any sequence of deliveries as the route line, with the existing stop states.",
+      "Do keep cobalt as the only action colour and use it sparingly per screen.",
+      "Do pair every gallon colour with its silhouette and name.",
+      "Do keep touch targets at 44px or more on phone and put the main action in the sticky bottom bar.",
+      "Do separate sections with space and a heading before reaching for a box."
+    ],
+    "donts": [
+      "Don't add a new stop or status colour beyond green, cobalt, amber, red and the grey track.",
+      "Don't put a shadow on a resting surface.",
+      "Don't introduce a second typeface or a new radius step.",
+      "Don't build a grid of same-size cards as the home for a screen."
+    ]
+  }
+}
